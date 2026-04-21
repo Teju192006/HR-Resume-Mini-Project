@@ -1,9 +1,11 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useCallback } from 'react'
 import {
   Users, Briefcase, TrendingUp, Calendar, Clock, CheckCircle,
   AlertCircle, BarChart3, PieChart, ArrowUpRight, ArrowDownRight,
   Filter, Download, X, ChevronDown
 } from 'lucide-react'
+import toast from 'react-hot-toast'
+import { format } from 'date-fns'
 
 const PROFICIENCY_LEVELS = [
   { value: 'L1', label: 'L1 – Novice', color: 'bg-gray-100 text-gray-700' },
@@ -33,47 +35,127 @@ type FilterState = {
   showPanel: boolean
 }
 
+// ── Static data (module-level) ────────────────────────────────────────────────
+const INTERVIEWS = [
+  { name: 'Sarah Johnson', position: 'Senior Frontend Developer', date: 'Today, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed' },
+  { name: 'Michael Brown', position: 'Product Manager', date: 'Today, 4:30 PM', round: 'HR Round', interviewer: 'Jane Smith', status: 'Confirmed' },
+  { name: 'Emily Davis', position: 'UX Designer', date: 'Tomorrow, 10:00 AM', round: 'Portfolio Review', interviewer: 'Alex Kumar', status: 'Pending' },
+  { name: 'David Wilson', position: 'Backend Developer', date: 'Tomorrow, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed' },
+]
+
+const FUNNEL = [
+  { label: 'Applications Received', value: 248, pct: 100, color: 'bg-blue-600' },
+  { label: 'Screening Passed', value: 156, pct: 63, color: 'bg-purple-600' },
+  { label: 'Interviews Scheduled', value: 89, pct: 36, color: 'bg-orange-600' },
+  { label: 'Offers Extended', value: 24, pct: 10, color: 'bg-green-600' },
+  { label: 'Hired', value: 18, pct: 7, color: 'bg-emerald-600' },
+]
+
+// ── CSV helpers (module-level) ────────────────────────────────────────────────
+function buildCSV(headers: string[], rows: string[][]): string {
+  const escape = (v: string) =>
+    v.includes(',') || v.includes('"') || v.includes('\n') ? `"${v.replace(/"/g, '""')}"` : v
+  return [headers.map(escape).join(','), ...rows.map(r => r.map(escape).join(','))].join('\n')
+}
+
+function downloadCSV(csv: string, filename: string) {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 export default function HRDashboard() {
   const [filters, setFilters] = useState<FilterState>({
-    cgpa: [],
-    proficiency: [],
-    technology: '',
-    showPanel: false,
+    cgpa: [], proficiency: [], technology: '', showPanel: false,
   })
+  const [showExportMenu, setShowExportMenu] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   const toggleCgpa = (val: string) =>
     setFilters(f => ({ ...f, cgpa: f.cgpa.includes(val) ? f.cgpa.filter(v => v !== val) : [...f.cgpa, val] }))
-
   const toggleProficiency = (val: string) =>
     setFilters(f => ({ ...f, proficiency: f.proficiency.includes(val) ? f.proficiency.filter(v => v !== val) : [...f.proficiency, val] }))
-
   const clearFilters = () => setFilters(f => ({ ...f, cgpa: [], proficiency: [], technology: '' }))
 
   const activeFilterCount = filters.cgpa.length + filters.proficiency.length + (filters.technology ? 1 : 0)
 
-  const filteredCandidates = useMemo(() => {
-    return CANDIDATES.filter(c => {
-      // CGPA filter: "7" = 7.0–7.9, "8" = 8.0–8.9, "9" = 9.0+
-      if (filters.cgpa.length > 0) {
-        const bucket = filters.cgpa.some(b =>
-          b === '7' ? c.cgpa >= 7 && c.cgpa < 8 :
-          b === '8' ? c.cgpa >= 8 && c.cgpa < 9 :
-          b === '9' ? c.cgpa >= 9 : false
-        )
-        if (!bucket) return false
-      }
-      // Technology + proficiency filter
-      if (filters.technology || filters.proficiency.length > 0) {
-        const match = c.skills.some(s => {
-          const techMatch = filters.technology ? s.name === filters.technology : true
-          const profMatch = filters.proficiency.length > 0 ? filters.proficiency.includes(s.level) : true
-          return techMatch && profMatch
-        })
-        if (!match) return false
-      }
-      return true
-    })
-  }, [filters])
+  const filteredCandidates = useMemo(() => CANDIDATES.filter(c => {
+    if (filters.cgpa.length > 0) {
+      const match = filters.cgpa.some(b =>
+        b === '7' ? c.cgpa >= 7 && c.cgpa < 8 :
+        b === '8' ? c.cgpa >= 8 && c.cgpa < 9 :
+        b === '9' ? c.cgpa >= 9 : false)
+      if (!match) return false
+    }
+    if (filters.technology || filters.proficiency.length > 0) {
+      const match = c.skills.some(s => {
+        const techMatch = filters.technology ? s.name === filters.technology : true
+        const profMatch = filters.proficiency.length > 0 ? filters.proficiency.includes(s.level) : true
+        return techMatch && profMatch
+      })
+      if (!match) return false
+    }
+    return true
+  }), [filters])
+
+  // ── Export handlers ───────────────────────────────────────────────────────
+  const runExport = useCallback(async (fn: () => void, loadingMsg: string, successMsg: string) => {
+    setExporting(true)
+    setShowExportMenu(false)
+    const tid = toast.loading(loadingMsg)
+    await new Promise(r => setTimeout(r, 600))
+    try { fn() } catch { toast.error('Export failed') }
+    toast.dismiss(tid)
+    toast.success(successMsg)
+    setExporting(false)
+  }, [])
+
+  const exportCandidates = useCallback(() => {
+    const data = activeFilterCount > 0 && filteredCandidates.length > 0 ? filteredCandidates : CANDIDATES
+    const csv = buildCSV(
+      ['Name', 'Position', 'CGPA', 'Skills', 'Proficiency Levels'],
+      data.map(c => [c.name, c.position, c.cgpa.toFixed(1), c.skills.map(s => s.name).join('; '), c.skills.map(s => `${s.name}:${s.level}`).join('; ')])
+    )
+    downloadCSV(csv, `candidates_${format(new Date(), 'yyyy-MM-dd')}.csv`)
+    return data.length
+  }, [filteredCandidates, activeFilterCount])
+
+  const exportInterviews = useCallback(() => {
+    const csv = buildCSV(
+      ['Candidate', 'Position', 'Date & Time', 'Round', 'Interviewer', 'Status'],
+      INTERVIEWS.map(iv => [iv.name, iv.position, iv.date, iv.round, iv.interviewer, iv.status])
+    )
+    downloadCSV(csv, `interviews_${format(new Date(), 'yyyy-MM-dd')}.csv`)
+  }, [])
+
+  const exportFunnel = useCallback(() => {
+    const csv = buildCSV(
+      ['Stage', 'Count', 'Percentage'],
+      FUNNEL.map(f => [f.label, String(f.value), `${f.pct}%`])
+    )
+    downloadCSV(csv, `recruitment_funnel_${format(new Date(), 'yyyy-MM-dd')}.csv`)
+  }, [])
+
+  const exportAll = useCallback(() => {
+    const candidatesCsv = buildCSV(
+      ['Name', 'Position', 'CGPA', 'Skills'],
+      CANDIDATES.map(c => [c.name, c.position, c.cgpa.toFixed(1), c.skills.map(s => `${s.name}(${s.level})`).join('; ')])
+    )
+    const interviewsCsv = buildCSV(
+      ['Candidate', 'Position', 'Date & Time', 'Round', 'Interviewer', 'Status'],
+      INTERVIEWS.map(iv => [iv.name, iv.position, iv.date, iv.round, iv.interviewer, iv.status])
+    )
+    const funnelCsv = buildCSV(
+      ['Stage', 'Count', 'Percentage'],
+      FUNNEL.map(f => [f.label, String(f.value), `${f.pct}%`])
+    )
+    const combined = ['=== CANDIDATES ===', candidatesCsv, '', '=== UPCOMING INTERVIEWS ===', interviewsCsv, '', '=== RECRUITMENT FUNNEL ===', funnelCsv].join('\n')
+    downloadCSV(combined, `hr_dashboard_report_${format(new Date(), 'yyyy-MM-dd')}.csv`)
+  }, [])
 
 
   return (
@@ -98,14 +180,81 @@ export default function HRDashboard() {
             )}
             <ChevronDown className="w-4 h-4 ml-2" />
           </button>
-          <button className="btn-outline flex items-center">
-            <Download className="w-4 h-4 mr-2" />
-            Export
-          </button>
+          {/* Export dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => setShowExportMenu(v => !v)}
+              disabled={exporting}
+              className={`btn-outline flex items-center gap-2 ${showExportMenu ? 'border-primary-500 text-primary-600' : ''}`}
+            >
+              <Download className="w-4 h-4" />
+              Export
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+
+            {showExportMenu && (
+              <>
+                {/* backdrop */}
+                <div className="fixed inset-0 z-10" onClick={() => setShowExportMenu(false)} />
+                <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 z-20 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-gray-100">
+                    <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Export as CSV</p>
+                  </div>
+                  <div className="p-2 space-y-0.5">
+                    <button onClick={() => runExport(() => exportCandidates(), 'Preparing candidates export...', `Exported ${activeFilterCount > 0 ? filteredCandidates.length : CANDIDATES.length} candidates`)}
+                      className="w-full flex items-start gap-3 px-3 py-2.5 rounded-xl hover:bg-blue-50 transition-colors text-left group">
+                      <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0 group-hover:bg-blue-200 transition-colors">
+                        <Users className="w-4 h-4 text-blue-600" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium text-gray-800">Candidates</p>
+                        <p className="text-xs text-gray-400">
+                          {activeFilterCount > 0 ? `${filteredCandidates.length} filtered` : `${CANDIDATES.length} total`} · name, position, CGPA, skills
+                        </p>
+                      </div>
+                    </button>
+
+                    <button onClick={exportInterviews}
+                      className="w-full flex items-start gap-3 px-3 py-2.5 rounded-xl hover:bg-orange-50 transition-colors text-left group">
+                      <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center flex-shrink-0 group-hover:bg-orange-200 transition-colors">
+                        <Calendar className="w-4 h-4 text-orange-600" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium text-gray-800">Upcoming Interviews</p>
+                        <p className="text-xs text-gray-400">4 scheduled · candidate, round, interviewer</p>
+                      </div>
+                    </button>
+
+                    <button onClick={exportFunnel}
+                      className="w-full flex items-start gap-3 px-3 py-2.5 rounded-xl hover:bg-purple-50 transition-colors text-left group">
+                      <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center flex-shrink-0 group-hover:bg-purple-200 transition-colors">
+                        <BarChart3 className="w-4 h-4 text-purple-600" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium text-gray-800">Recruitment Funnel</p>
+                        <p className="text-xs text-gray-400">Stage counts and conversion rates</p>
+                      </div>
+                    </button>
+
+                    <div className="border-t border-gray-100 mt-1 pt-1">
+                      <button onClick={exportAll}
+                        className="w-full flex items-start gap-3 px-3 py-2.5 rounded-xl hover:bg-green-50 transition-colors text-left group">
+                        <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center flex-shrink-0 group-hover:bg-green-200 transition-colors">
+                          <Download className="w-4 h-4 text-green-600" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-gray-800">Full Dashboard Report</p>
+                          <p className="text-xs text-gray-400">All sections combined in one file</p>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
-
-      {/* Filter Panel */}
       {filters.showPanel && (
         <div className="card border-2 border-primary-100">
           <div className="flex items-center justify-between mb-4">

@@ -986,9 +986,7 @@ interface InterviewFeedback {
   submittedAt: Date
 }
 ```
-
 ### Audit Log Model
-
 ```typescript
 interface AuditLog {
   id: string

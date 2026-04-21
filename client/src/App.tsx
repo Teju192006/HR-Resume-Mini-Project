@@ -13,6 +13,7 @@ import ForgotPasswordPage from './pages/auth/ForgotPasswordPage'
 // Candidate Pages
 import CandidateDashboard from './pages/candidate/Dashboard'
 import JobListings from './pages/candidate/JobListings'
+import JobDetails from './pages/candidate/JobDetails'
 import MyApplications from './pages/candidate/MyApplications'
 import ResumeBuilder from './pages/candidate/ResumeBuilder'
 import CoverLetterBuilder from './pages/candidate/CoverLetterBuilder'
@@ -25,6 +26,7 @@ import ProfilePage from './pages/candidate/ProfilePage'
 import HRDashboard from './pages/hr/Dashboard'
 import CandidatesList from './pages/hr/CandidatesList'
 import JobPostings from './pages/hr/JobPostings'
+import JobApplicants from './pages/hr/JobApplicants'
 import TalentPool from './pages/hr/TalentPool'
 import Analytics from './pages/hr/Analytics'
 import CompanyProfile from './pages/hr/CompanyProfile'
@@ -54,6 +56,7 @@ function App() {
             {/* Candidate Routes */}
             <Route path="/candidate/dashboard" element={<CandidateDashboard />} />
             <Route path="/candidate/jobs" element={<JobListings />} />
+            <Route path="/candidate/jobs/:jobId" element={<JobDetails />} />
             <Route path="/candidate/applications" element={<MyApplications />} />
             <Route path="/candidate/resume-builder" element={<ResumeBuilder />} />
             <Route path="/candidate/cover-letter-builder" element={<CoverLetterBuilder />} />
@@ -66,6 +69,7 @@ function App() {
             <Route path="/hr/dashboard" element={<HRDashboard />} />
             <Route path="/hr/candidates" element={<CandidatesList />} />
             <Route path="/hr/jobs" element={<JobPostings />} />
+            <Route path="/hr/jobs/:jobId/applicants" element={<JobApplicants />} />
             <Route path="/hr/talent-pool" element={<TalentPool />} />
             <Route path="/hr/analytics" element={<Analytics />} />
             <Route path="/hr/company" element={<CompanyProfile />} />
