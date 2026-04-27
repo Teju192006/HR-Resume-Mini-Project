@@ -302,10 +302,9 @@ function ScheduleModal({
   const [location, setLocation] = useState('Conference Room A')
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState(false)
+  const [minimised, setMinimised] = useState(false)
 
-  // Simulate conflict check when date/time changes
   const checkConflict = useCallback((d: string, t: string) => {
-    // Mock: flag 9am on weekdays as conflicted
     setConflict(t === '09:00' && new Date(d).getDay() !== 0 && new Date(d).getDay() !== 6)
   }, [])
 
@@ -317,7 +316,7 @@ function ScheduleModal({
     setSaving(true)
     const tid = toastLoading('Scheduling interview...')
     try {
-      await sleep(1200) // simulate API
+      await sleep(1200)
       const data: ScheduledInterview = {
         date, time, mode, interviewer,
         link: mode === 'online' ? link : undefined,
@@ -337,110 +336,145 @@ function ScheduleModal({
 
   const timeSlots = ['09:00','09:30','10:00','10:30','11:00','11:30','13:00','13:30','14:00','14:30','15:00','15:30','16:00','16:30']
 
+  /* ── Minimised pill (bottom-right corner) ── */
+  if (minimised) {
+    return (
+      <div className="fixed bottom-5 right-5 z-50">
+        <button
+          onClick={() => setMinimised(false)}
+          className="flex items-center gap-2.5 pl-3 pr-4 py-2.5 bg-white rounded-2xl shadow-xl border border-gray-200 hover:shadow-2xl transition-shadow"
+        >
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-green-500 to-teal-600 flex items-center justify-center text-white font-bold text-xs flex-shrink-0">
+            {candidate.name.split(' ').map(n => n[0]).join('')}
+          </div>
+          <div className="text-left">
+            <p className="text-xs font-semibold text-gray-800 leading-tight">Schedule Interview</p>
+            <p className="text-xs text-gray-400 leading-tight">{candidate.name} · {time} · {date}</p>
+          </div>
+          <ChevronUp className="w-3.5 h-3.5 text-gray-400 ml-1" />
+        </button>
+      </div>
+    )
+  }
+
+  /* ── Full modal (compact) ── */
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-5 border-b border-gray-100">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-green-500 to-teal-600 flex items-center justify-center text-white font-bold text-xs">
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+      <div
+        className="bg-white w-full sm:rounded-2xl sm:max-w-sm shadow-2xl"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-green-500 to-teal-600 flex items-center justify-center text-white font-bold text-xs flex-shrink-0">
               {candidate.name.split(' ').map(n => n[0]).join('')}
             </div>
             <div>
-              <h2 className="font-bold text-gray-900 text-sm">Schedule Interview</h2>
-              <p className="text-xs text-gray-500">{candidate.name} · {candidate.position}</p>
+              <p className="text-xs font-bold text-gray-900 leading-tight">Schedule Interview</p>
+              <p className="text-xs text-gray-400 leading-tight">{candidate.name}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400"><X className="w-4 h-4" /></button>
+          <div className="flex items-center gap-1">
+            <button onClick={() => setMinimised(true)}
+              title="Minimise"
+              className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+            <button onClick={onClose}
+              className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
-        <div className="p-5 space-y-4">
-          {/* Mode toggle */}
-          <div>
-            <label className="text-xs font-semibold text-gray-600 mb-2 block">Interview Mode</label>
-            <div className="grid grid-cols-2 gap-2">
-              {(['online', 'offline'] as const).map(m => (
-                <button key={m} onClick={() => setMode(m)}
-                  className={`flex items-center justify-center gap-2 py-2.5 rounded-xl border text-sm font-medium transition-all ${
-                    mode === m ? 'bg-blue-50 border-blue-400 text-blue-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                  }`}>
-                  {m === 'online' ? <Video className="w-4 h-4" /> : <Building className="w-4 h-4" />}
-                  {m === 'online' ? 'Online' : 'In-Person'}
-                </button>
-              ))}
+        {/* Body */}
+        <div className="px-4 py-3 space-y-3">
+          {/* Mode */}
+          <div className="grid grid-cols-2 gap-1.5">
+            {(['online', 'offline'] as const).map(m => (
+              <button key={m} onClick={() => setMode(m)}
+                className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+                  mode === m ? 'bg-blue-50 border-blue-400 text-blue-700' : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+                }`}>
+                {m === 'online' ? <Video className="w-3.5 h-3.5" /> : <Building className="w-3.5 h-3.5" />}
+                {m === 'online' ? 'Online' : 'In-Person'}
+              </button>
+            ))}
+          </div>
+
+          {/* Date + Time side by side */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-xs font-semibold text-gray-500 mb-1 block">Date</label>
+              <input type="date" min={today} value={date} onChange={e => handleDateChange(e.target.value)}
+                className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-blue-400" />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-gray-500 mb-1 block">Interviewer</label>
+              <select value={interviewer} onChange={e => setInterviewer(e.target.value)}
+                className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-blue-400">
+                {INTERVIEWERS.map(i => <option key={i} value={i}>{i.split(' – ')[0]}</option>)}
+              </select>
             </div>
           </div>
 
-          {/* Date */}
+          {/* Time slots — compact 5-col grid */}
           <div>
-            <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Date</label>
-            <input type="date" min={today} value={date} onChange={e => handleDateChange(e.target.value)}
-              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400" />
-          </div>
-
-          {/* Time slots */}
-          <div>
-            <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Time Slot</label>
-            <div className="grid grid-cols-4 gap-1.5">
+            <label className="text-xs font-semibold text-gray-500 mb-1 block">Time Slot</label>
+            <div className="grid grid-cols-5 gap-1">
               {timeSlots.map(t => (
                 <button key={t} onClick={() => handleTimeChange(t)}
-                  className={`py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                  className={`py-1 rounded-md text-xs font-medium border transition-all ${
                     time === t
                       ? t === '09:00' ? 'bg-red-100 border-red-300 text-red-600' : 'bg-blue-100 border-blue-300 text-blue-700'
-                      : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                      : 'border-gray-200 text-gray-500 hover:bg-gray-50'
                   }`}>
                   {t}
                 </button>
               ))}
             </div>
             {conflict && (
-              <div className="flex items-center gap-1.5 mt-2 text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">
-                <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                Time conflict detected. This slot is already booked.
+              <div className="flex items-center gap-1 mt-1.5 text-xs text-red-600 bg-red-50 px-2 py-1.5 rounded-lg">
+                <AlertCircle className="w-3 h-3 flex-shrink-0" /> Slot already booked
               </div>
             )}
           </div>
 
-          {/* Interviewer */}
+          {/* Link / Location */}
           <div>
-            <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Interviewer</label>
-            <select value={interviewer} onChange={e => setInterviewer(e.target.value)}
-              className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400">
-              {INTERVIEWERS.map(i => <option key={i}>{i}</option>)}
-            </select>
+            <label className="text-xs font-semibold text-gray-500 mb-1 block">
+              {mode === 'online' ? 'Meeting Link' : 'Location'}
+            </label>
+            <input
+              value={mode === 'online' ? link : location}
+              onChange={e => mode === 'online' ? setLink(e.target.value) : setLocation(e.target.value)}
+              className="w-full border border-gray-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-blue-400"
+              placeholder={mode === 'online' ? 'https://meet.google.com/...' : 'Conference Room A'} />
           </div>
 
-          {/* Mode-specific field */}
-          {mode === 'online' ? (
-            <div>
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Meeting Link</label>
-              <input value={link} onChange={e => setLink(e.target.value)}
-                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
-                placeholder="https://meet.google.com/..." />
-            </div>
-          ) : (
-            <div>
-              <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Location</label>
-              <input value={location} onChange={e => setLocation(e.target.value)}
-                className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
-                placeholder="Conference Room A" />
-            </div>
-          )}
-
-          {/* Summary */}
-          <div className="bg-gray-50 rounded-xl p-3 text-xs text-gray-600 space-y-1">
-            <div className="flex justify-between"><span>Date</span><span className="font-medium text-gray-900">{format(new Date(date), 'EEEE, MMM d yyyy')}</span></div>
-            <div className="flex justify-between"><span>Time</span><span className="font-medium text-gray-900">{time}</span></div>
-            <div className="flex justify-between"><span>Mode</span><span className="font-medium text-gray-900 capitalize">{mode}</span></div>
-            <div className="flex justify-between"><span>Interviewer</span><span className="font-medium text-gray-900">{interviewer.split(' – ')[0]}</span></div>
+          {/* Summary strip */}
+          <div className="flex items-center gap-2 bg-gray-50 rounded-lg px-3 py-2 text-xs text-gray-500 flex-wrap">
+            <span className="font-medium text-gray-700">{format(new Date(date), 'MMM d, yyyy')}</span>
+            <span>·</span>
+            <span className="font-medium text-gray-700">{time}</span>
+            <span>·</span>
+            <span className="capitalize font-medium text-gray-700">{mode}</span>
+            <span>·</span>
+            <span className="font-medium text-gray-700">{interviewer.split(' – ')[0]}</span>
           </div>
         </div>
 
-        <div className="p-5 border-t border-gray-100 flex gap-2 justify-end">
-          <button onClick={onClose} className="px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
+        {/* Footer */}
+        <div className="px-4 py-3 border-t border-gray-100 flex gap-2 justify-end">
+          <button onClick={onClose}
+            className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs text-gray-600 hover:bg-gray-50">
+            Cancel
+          </button>
           <button onClick={handleSubmit} disabled={saving || conflict}
-            className="flex items-center gap-2 px-5 py-2 rounded-xl bg-green-600 text-white text-sm font-medium hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Calendar className="w-4 h-4" />}
-            {saving ? 'Scheduling...' : 'Confirm Schedule'}
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-green-600 text-white text-xs font-medium hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Calendar className="w-3.5 h-3.5" />}
+            {saving ? 'Saving...' : 'Confirm'}
           </button>
         </div>
       </div>

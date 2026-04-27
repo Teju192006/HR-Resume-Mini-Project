@@ -15,6 +15,7 @@ import CandidateDashboard from './pages/candidate/Dashboard'
 import JobListings from './pages/candidate/JobListings'
 import JobDetails from './pages/candidate/JobDetails'
 import MyApplications from './pages/candidate/MyApplications'
+import ApplicationDetails from './pages/candidate/ApplicationDetails'
 import ResumeBuilder from './pages/candidate/ResumeBuilder'
 import CoverLetterBuilder from './pages/candidate/CoverLetterBuilder'
 import CVBuilder from './pages/candidate/CVBuilder'
@@ -58,6 +59,7 @@ function App() {
             <Route path="/candidate/jobs" element={<JobListings />} />
             <Route path="/candidate/jobs/:jobId" element={<JobDetails />} />
             <Route path="/candidate/applications" element={<MyApplications />} />
+            <Route path="/candidate/applications/:appId" element={<ApplicationDetails />} />
             <Route path="/candidate/resume-builder" element={<ResumeBuilder />} />
             <Route path="/candidate/cover-letter-builder" element={<CoverLetterBuilder />} />
             <Route path="/candidate/cv-builder" element={<CVBuilder />} />
