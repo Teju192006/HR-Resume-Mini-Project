@@ -313,6 +313,21 @@ router.patch('/:id/status', async (req: Request, res: Response) => {
 
     logger.info(`Application ${id} status updated to ${status} (flow=${flow ?? 'none'})`);
 
+    // Record history/audit entry
+    try {
+      await db('application_approvals').insert({
+        application_id: id,
+        approver_id: approverId || null,
+        flow: flow || null,
+        status,
+        notes: (req.body && (req.body.notes || null)) || null,
+        meta: JSON.stringify((req.body && req.body.meta) || {}),
+        created_at: new Date(),
+      });
+    } catch (histErr) {
+      logger.warn('Failed to write approval history', { error: histErr });
+    }
+
     // Notify interested parties
     try {
       if (flow === 'hr' || !flow) {
