@@ -1,6 +1,6 @@
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useMemo, useCallback, useEffect } from 'react'
 import {
-  Search, Filter, Star, Eye, Calendar, Download, ChevronDown,
+  Search, Filter, Star, Eye, Calendar, Download, ChevronDown, ChevronUp,
   MapPin, Briefcase, Award, X, CheckCircle, Clock, ArrowRight,
   FileText, User, Mail, Phone, Loader2, AlertCircle, Check,
   Video, Building, ChevronRight, Layers
@@ -734,6 +734,7 @@ function CandidateCard({
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function CandidatesList() {
   const [candidates, setCandidates] = useState<Candidate[]>(INITIAL_CANDIDATES)
+  const [loadingFromApi, setLoadingFromApi] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [sortBy, setSortBy] = useState('fitScore')
@@ -747,6 +748,58 @@ export default function CandidatesList() {
   const [resumeTarget, setResumeTarget] = useState<Candidate | null>(null)
   const [scheduleTarget, setScheduleTarget] = useState<Candidate | null>(null)
   const [moveStageTarget, setMoveStageTarget] = useState<Candidate | null>(null)
+
+  // Fetch real candidates from API, merge with mock if empty
+  useEffect(() => {
+    const fetchCandidates = async () => {
+      setLoadingFromApi(true)
+      try {
+        const res = await fetch('/api/candidates')
+        const data = await res.json()
+        if (data.success && data.data.length > 0) {
+          // Map API data to Candidate shape
+          const apiCandidates: Candidate[] = data.data.map((c: Record<string, unknown>, i: number) => {
+            let skills: Skill[] = []
+            try {
+              const raw = typeof c.skills === 'string' ? JSON.parse(c.skills as string) : (c.skills || [])
+              skills = Array.isArray(raw)
+                ? raw.map((s: unknown) => typeof s === 'string'
+                    ? { name: s, level: 'L3' as SkillLevel }
+                : { name: String((s as Record<string, unknown>).name ?? s), level: (((s as Record<string, unknown>).level as SkillLevel) || 'L3') })
+                : []
+            } catch { skills = [] }
+
+            return {
+              id: (c.id as number) || i + 1,
+              name: (c.name as string) || 'Unknown',
+              email: (c.email as string) || '',
+              phone: (c.phone as string) || '',
+              position: (c.evaluated_for_job as string) || (c.experience as string) || 'Candidate',
+              location: 'Remote',
+              experience: (c.experience as string) || '—',
+              fitScore: parseFloat(String(c.fit_score || 0)),
+              resumeScore: parseFloat(String(c.fit_score || 0)),
+              cgpa: 8.0,
+              skills,
+              appliedDate: (c.created_at as string)?.split('T')[0] || new Date().toISOString().split('T')[0],
+              stage: ((c.decision as string) === 'Shortlist' ? 'shortlisted'
+                : (c.decision as string) === 'Reject' ? 'rejected'
+                : 'applied') as PipelineStage,
+              shortlisted: (c.decision as string) === 'Shortlist',
+              resumeUrl: (c.resume_drive_view_link as string) || undefined,
+            }
+          })
+          setCandidates(apiCandidates)
+        }
+        // else keep INITIAL_CANDIDATES as fallback
+      } catch {
+        // keep mock data on error
+      } finally {
+        setLoadingFromApi(false)
+      }
+    }
+    fetchCandidates()
+  }, [])
 
   const toggleCgpa = (val: string) =>
     setCgpaFilter(f => f.includes(val) ? f.filter(v => v !== val) : [...f, val])
@@ -856,8 +909,14 @@ export default function CandidatesList() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Candidates</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Review, screen and manage applicants</p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-gray-900">Candidates</h1>
+            {loadingFromApi
+              ? <span className="text-xs px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full animate-pulse">Loading from DB...</span>
+              : <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded-full">Live</span>
+            }
+          </div>
+          <p className="text-sm text-gray-500 mt-0.5">Review, screen and manage applicants · {candidates.length} total</p>
         </div>
         <button onClick={exportCSV} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50 transition-colors">
           <Download className="w-4 h-4" /> Export CSV

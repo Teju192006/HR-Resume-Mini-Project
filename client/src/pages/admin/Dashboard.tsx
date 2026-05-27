@@ -1,4 +1,6 @@
+import { useNavigate } from 'react-router-dom'
 import { Users, Briefcase, Building2, TrendingUp, TrendingDown, AlertCircle, CheckCircle, Clock, Activity, Shield, Database, Server } from 'lucide-react'
+import toast from 'react-hot-toast'
 
 export default function AdminDashboard() {
   const kpis = [
@@ -48,6 +50,8 @@ export default function AdminDashboard() {
     { month: 'Mar', users: 148 },
   ]
   const maxSignups = Math.max(...monthlySignups.map(m => m.users))
+
+  const navigate = useNavigate()
 
   return (
     <div className="space-y-6">
@@ -227,12 +231,15 @@ export default function AdminDashboard() {
       {/* Quick Actions */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: 'Manage Users', icon: Users, color: 'bg-blue-50 text-blue-700 hover:bg-blue-100' },
-          { label: 'Review Flagged', icon: AlertCircle, color: 'bg-yellow-50 text-yellow-700 hover:bg-yellow-100' },
-          { label: 'System Logs', icon: Activity, color: 'bg-gray-50 text-gray-700 hover:bg-gray-100' },
-          { label: 'Backup Now', icon: Database, color: 'bg-green-50 text-green-700 hover:bg-green-100' },
+          { label: 'Manage Users', icon: Users, color: 'bg-blue-50 text-blue-700 hover:bg-blue-100', onClick: () => navigate('/admin/users') },
+          { label: 'Review Approvals', icon: CheckCircle, color: 'bg-purple-50 text-purple-700 hover:bg-purple-100', onClick: () => navigate('/admin/approvals') },
+          { label: 'System Logs', icon: Activity, color: 'bg-gray-50 text-gray-700 hover:bg-gray-100', onClick: () => toast('System logs are not available in demo mode') },
+          { label: 'Backup Now', icon: Database, color: 'bg-green-50 text-green-700 hover:bg-green-100', onClick: () => toast('Triggered backup workflow') },
         ].map((action, i) => (
-          <button key={i} className={`card flex flex-col items-center gap-3 py-6 transition-colors ${action.color}`}>
+          <button
+            key={i}
+            onClick={action.onClick}
+            className={`card flex flex-col items-center gap-3 py-6 transition-colors ${action.color}`}>
             <action.icon className="w-8 h-8" />
             <span className="text-sm font-semibold">{action.label}</span>
           </button>

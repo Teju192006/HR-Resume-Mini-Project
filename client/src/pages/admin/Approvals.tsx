@@ -1,0 +1,244 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CheckCircle, XCircle, ArrowRight, Loader2 } from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../../lib/api'
+
+type AppStatus = 'applied' | 'review' | 'shortlisted' | 'interview' | 'offer' | 'hired' | 'rejected'
+
+interface ApplicationItem {
+  id: number
+  candidate_name: string
+  candidate_email: string
+  candidate_phone: string
+  job_title: string
+  job_company: string
+  status: AppStatus
+  created_at: string
+  updated_at: string
+  fit_score?: number
+  decision?: string
+}
+
+const STATUS_LABELS: Record<AppStatus, string> = {
+  applied: 'Applied',
+  review: 'Under Review',
+  shortlisted: 'Shortlisted',
+  interview: 'Interview',
+  offer: 'Offer Sent',
+  hired: 'Hired',
+  rejected: 'Rejected',
+}
+
+const NEXT_STATUS: Partial<Record<AppStatus, AppStatus>> = {
+  applied: 'review',
+  review: 'shortlisted',
+  shortlisted: 'interview',
+  interview: 'offer',
+  offer: 'hired',
+}
+
+const terminalStatuses: AppStatus[] = ['hired', 'rejected']
+const hrStages: AppStatus[] = ['applied', 'review', 'shortlisted', 'interview']
+const candidateStages: AppStatus[] = ['offer']
+
+export default function Approvals() {
+  const [applications, setApplications] = useState<ApplicationItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const fetchApplications = async () => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      const response = await api.get('/applications')
+      setApplications(response.data.data)
+    } catch (err) {
+      setError('Unable to load applications. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchApplications()
+  }, [])
+
+  const handleStatusUpdate = async (id: number, status: AppStatus, flow?: 'hr' | 'candidate') => {
+    const msg = status === 'rejected' ? 'reject' : 'advance'
+    const toastId = toast.loading(`Updating application status...`)
+    try {
+      await api.patch(`/applications/${id}/status`, { status, flow })
+      setApplications((prev) => prev.map((app) => (app.id === id ? { ...app, status } : app)))
+      toast.success(`Application ${msg}ed successfully`, { id: toastId })
+    } catch {
+      toast.error(`Failed to ${msg} application`, { id: toastId })
+    }
+  }
+
+  const actionableApps = useMemo(
+    () => applications.filter((app) => !terminalStatuses.includes(app.status)),
+    [applications]
+  )
+
+  const hrApps = useMemo(
+    () => actionableApps.filter((app) => hrStages.includes(app.status)),
+    [actionableApps]
+  )
+
+  const candidateApps = useMemo(
+    () => actionableApps.filter((app) => candidateStages.includes(app.status)),
+    [actionableApps]
+  )
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">Admin Approvals</h1>
+            <p className="text-gray-600 mt-1">Review candidate progress and approve or reject stages across HR and application flow.</p>
+          </div>
+          <button
+            onClick={fetchApplications}
+            className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            <ArrowRight className="w-4 h-4" /> Refresh list
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-10 text-center">
+          <Loader2 className="mx-auto h-10 w-10 text-primary-600 animate-spin" />
+          <p className="mt-4 text-sm text-gray-500">Loading application approvals...</p>
+        </div>
+      ) : error ? (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-red-700">
+          <p className="font-semibold">{error}</p>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">Pending Application Reviews</p>
+              <p className="text-xs text-gray-500">{actionableApps.length} applications need admin review</p>
+            </div>
+            <span className="text-xs text-gray-500">Total applications: {applications.length}</span>
+          </div>
+
+          {applications.length === 0 ? (
+            <div className="p-10 text-center text-gray-500">No applications available yet.</div>
+          ) : (
+            <div className="space-y-6 divide-y divide-gray-100">
+              <section className="p-5">
+                <div className="flex items-center justify-between gap-4 mb-4">
+                  <div>
+                    <p className="text-lg font-semibold text-gray-900">HR Approval Flow</p>
+                    <p className="text-sm text-gray-500">Applications in early HR stages waiting to move forward.</p>
+                  </div>
+                  <span className="text-xs text-gray-500">{hrApps.length} pending</span>
+                </div>
+                {hrApps.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-500">No HR approvals pending right now.</div>
+                ) : (
+                  <div className="rounded-3xl border border-gray-100 bg-slate-50 divide-y divide-gray-200 overflow-hidden">
+                    {hrApps.map((app) => {
+                      const next = NEXT_STATUS[app.status]
+                      return (
+                        <div key={app.id} className="p-5 sm:flex sm:items-center sm:justify-between gap-4">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                              <div>
+                                <p className="text-base font-semibold text-gray-900">{app.candidate_name}</p>
+                                <p className="text-sm text-gray-500">{app.candidate_email} · {app.job_title} at {app.job_company}</p>
+                              </div>
+                              <div className="flex flex-wrap gap-2 items-center">
+                                <span className="px-2 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold uppercase tracking-wide">{STATUS_LABELS[app.status]}</span>
+                                <span className="text-xs text-gray-400">Updated {new Date(app.updated_at).toLocaleDateString()}</span>
+                              </div>
+                            </div>
+                            {app.fit_score !== undefined && (
+                              <div className="mt-3 text-sm text-gray-600">Fit score: {app.fit_score}% · Decision: {app.decision ?? 'Pending'}</div>
+                            )}
+                          </div>
+
+                          <div className="mt-4 flex flex-col sm:mt-0 sm:flex-row sm:items-center sm:justify-end gap-2">
+                            {next && (
+                              <button
+                                onClick={() => handleStatusUpdate(app.id, next, 'hr')}
+                                className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700 transition-colors"
+                              >
+                                <CheckCircle className="w-4 h-4" /> Approve HR Stage
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleStatusUpdate(app.id, 'rejected', 'hr')}
+                              className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100 transition-colors"
+                            >
+                              <XCircle className="w-4 h-4" /> Reject
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="p-5">
+                <div className="flex items-center justify-between gap-4 mb-4">
+                  <div>
+                    <p className="text-lg font-semibold text-gray-900">Candidate Approval Flow</p>
+                    <p className="text-sm text-gray-500">Offers that are ready for final candidate / hire decisions.</p>
+                  </div>
+                  <span className="text-xs text-gray-500">{candidateApps.length} pending</span>
+                </div>
+                {candidateApps.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-500">No candidate offer approvals pending.</div>
+                ) : (
+                  <div className="rounded-3xl border border-gray-100 bg-slate-50 divide-y divide-gray-200 overflow-hidden">
+                    {candidateApps.map((app) => (
+                      <div key={app.id} className="p-5 sm:flex sm:items-center sm:justify-between gap-4">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div>
+                              <p className="text-base font-semibold text-gray-900">{app.candidate_name}</p>
+                              <p className="text-sm text-gray-500">{app.candidate_email} · {app.job_title} at {app.job_company}</p>
+                            </div>
+                            <div className="flex flex-wrap gap-2 items-center">
+                              <span className="px-2 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold uppercase tracking-wide">{STATUS_LABELS[app.status]}</span>
+                              <span className="text-xs text-gray-400">Updated {new Date(app.updated_at).toLocaleDateString()}</span>
+                            </div>
+                          </div>
+                          {app.fit_score !== undefined && (
+                            <div className="mt-3 text-sm text-gray-600">Fit score: {app.fit_score}% · Decision: {app.decision ?? 'Pending'}</div>
+                          )}
+                        </div>
+
+                        <div className="mt-4 flex flex-col sm:mt-0 sm:flex-row sm:items-center sm:justify-end gap-2">
+                          <button
+                            onClick={() => handleStatusUpdate(app.id, 'hired', 'candidate')}
+                            className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700 transition-colors"
+                          >
+                            <CheckCircle className="w-4 h-4" /> Mark Hired
+                          </button>
+                          <button
+                            onClick={() => handleStatusUpdate(app.id, 'rejected', 'candidate')}
+                            className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100 transition-colors"
+                          >
+                            <XCircle className="w-4 h-4" /> Reject Offer
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

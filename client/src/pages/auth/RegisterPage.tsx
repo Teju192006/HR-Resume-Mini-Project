@@ -5,17 +5,24 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import api from '../../lib/api'
+import { useAuthStore } from '../../store/authStore'
 import toast from 'react-hot-toast'
 
 const registerSchema = z.object({
   role: z.enum(['Candidate', 'HR_Manager']),
   name: z.string().min(2, 'Name must be at least 2 characters'),
   email: z.string().email('Invalid email address'),
-  phone: z.string().min(10, 'Phone number must be at least 10 digits'),
+  phone: z.string()
+    .regex(/^\d{10}$/, 'Phone number must be exactly 10 digits'),
+  address: z.string().min(3, 'Address is required').optional().or(z.literal('')),
   department: z.string().optional(),
   companyName: z.string().optional(),
   companyWebsite: z.string().url('Invalid URL').optional().or(z.literal('')),
-  password: z.string().min(12, 'Password must be at least 12 characters'),
+  password: z.string()
+    .min(8, 'Password must be at least 8 characters')
+    .regex(/[a-zA-Z]/, 'Password must contain at least one letter')
+    .regex(/[0-9]/, 'Password must contain at least one number')
+    .regex(/[^a-zA-Z0-9]/, 'Password must contain at least one special character'),
   confirmPassword: z.string(),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords don't match",
@@ -26,6 +33,7 @@ type RegisterForm = z.infer<typeof registerSchema>
 
 export default function RegisterPage() {
   const navigate = useNavigate()
+  const { login } = useAuthStore()
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
 
@@ -46,11 +54,24 @@ export default function RegisterPage() {
   const onSubmit = async (data: RegisterForm) => {
     setIsLoading(true)
     try {
-      await api.post('/auth/register', data)
-      toast.success('Registration successful! Please check your email to verify your account.')
-      navigate('/login')
-    } catch (error: any) {
-      console.error('Registration error:', error)
+      const response = await api.post('/auth/register', data)
+      const { user, token, refreshToken } = response.data.data
+
+      login(user, token, refreshToken)
+      toast.success('Account created successfully! Welcome to TalentHub.')
+
+      // Redirect based on role
+      if (user.role === 'Candidate') {
+        navigate('/candidate/dashboard')
+      } else if (user.role === 'HR_Manager') {
+        navigate('/hr/dashboard')
+      } else {
+        navigate('/admin/dashboard')
+      }
+    } catch (error: unknown) {
+      const msg = (error as { response?: { data?: { error?: { message?: string } } } })
+        ?.response?.data?.error?.message
+      toast.error(msg || 'Registration failed. Please try again.')
     } finally {
       setIsLoading(false)
     }
@@ -156,10 +177,32 @@ export default function RegisterPage() {
               type="tel"
               id="phone"
               className="input"
-              placeholder="+1 (555) 000-0000"
+              placeholder="10-digit mobile number"
+              maxLength={10}
+              onInput={e => {
+                const t = e.currentTarget
+                t.value = t.value.replace(/\D/g, '').slice(0, 10)
+              }}
             />
             {errors.phone && (
               <p className="mt-1 text-sm text-red-600">{errors.phone.message}</p>
+            )}
+          </div>
+
+          {/* Address */}
+          <div>
+            <label htmlFor="address" className="block text-sm font-medium text-gray-700 mb-2">
+              Address
+            </label>
+            <input
+              {...register('address')}
+              type="text"
+              id="address"
+              className="input"
+              placeholder="123 Main St, City, State"
+            />
+            {errors.address && (
+              <p className="mt-1 text-sm text-red-600">{errors.address.message}</p>
             )}
           </div>
 

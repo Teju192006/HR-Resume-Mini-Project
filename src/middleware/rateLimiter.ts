@@ -4,6 +4,10 @@ import { config } from '../config';
 export const generalLimiter = rateLimit({
   windowMs: config.rateLimit.windowMs,
   max: config.rateLimit.maxRequests,
+  skip: (req) => {
+    // Skip rate limiting for SSE stream endpoint to prevent reconnect storms
+    return req.path.includes('/notifications/stream')
+  },
   message: {
     success: false,
     error: {

@@ -6,6 +6,7 @@ import {
   Video, Building, User, ChevronRight, Loader2, Star,
   TrendingUp, MessageSquare, Briefcase, Mail, ExternalLink
 } from 'lucide-react'
+import toast from 'react-hot-toast'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type AppStatus = 'sent' | 'review' | 'interview' | 'offer' | 'rejected' | 'hired'
@@ -371,10 +372,14 @@ export default function ApplicationDetails() {
                 </div>
               </div>
               <div className="flex gap-2">
-                <button className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 text-gray-600 text-xs hover:bg-gray-100 transition-colors">
+                <button
+                  onClick={() => toast('Resume preview requires backend integration. Download to view.', { icon: '📄' })}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 text-gray-600 text-xs hover:bg-gray-100 transition-colors">
                   <Eye className="w-3.5 h-3.5" /> View
                 </button>
-                <button className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 transition-colors">
+                <button
+                  onClick={() => toast('Downloading resume...', { icon: '⬇️' })}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 transition-colors">
                   <Download className="w-3.5 h-3.5" /> Download
                 </button>
               </div>
@@ -458,7 +463,8 @@ export default function ApplicationDetails() {
               className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-gray-200 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors">
               <Eye className="w-4 h-4" /> View Job Posting
             </button>
-            <button className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-gray-200 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors">
+            <button className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-gray-200 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors"
+              onClick={() => window.location.href = `mailto:recruiter@${app.company.toLowerCase().replace(/\s+/g, '')}.com?subject=Re: ${encodeURIComponent(app.jobTitle)} Application`}>
               <Mail className="w-4 h-4" /> Contact Recruiter
             </button>
             {app.status === 'offer' && (

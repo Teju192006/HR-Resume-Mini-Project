@@ -42,7 +42,7 @@ export default function LoginPage() {
   const demoCredentials = {
     Candidate: { email: 'candidate@demo.com', password: 'candidate123' },
     HR_Manager: { email: 'hr@demo.com', password: 'hr123' },
-    Admin: { email: 'admin@demo.com', password: 'admin123' },
+    Admin: { email: 'admin@system.com', password: 'Admin@123' },
   }
 
   const fillDemoCredentials = () => {
@@ -58,55 +58,73 @@ export default function LoginPage() {
       const demoAccount = demoCredentials[data.role]
       
       if (data.email === demoAccount.email && data.password === demoAccount.password) {
-        // Create mock user object
-        const mockUser = {
-          id: `${data.role.toLowerCase()}-demo-id`,
-          email: data.email,
-          name: data.role === 'Candidate' ? 'John Doe' : 
-                data.role === 'HR_Manager' ? 'Jane Smith' : 
-                'Admin User',
-          role: data.role,
-          profilePictureUrl: undefined,
-          companyName: data.role === 'HR_Manager' ? 'Tech Corp Inc.' : undefined,
-        }
-        
-        const mockToken = `demo-token-${Date.now()}`
-        
-        login(mockUser, mockToken)
-        toast.success('Welcome back!')
-        
-        // Redirect based on role
-        if (data.role === 'Candidate') {
-          navigate('/candidate/dashboard')
-        } else if (data.role === 'HR_Manager') {
-          navigate('/hr/dashboard')
-        } else {
-          navigate('/admin/dashboard')
-        }
-      } else {
-        // Try real API call (will fail if backend not running)
+        // Try real API first (backend may have demo accounts seeded)
         try {
           const response = await api.post('/auth/login', data)
-          const { user, token } = response.data.data
-          
-          login(user, token)
+          const { user, token, refreshToken } = response.data.data
+          login(user, token, refreshToken)
           toast.success('Welcome back!')
-          
-          // Redirect based on role
-          if (user.role === 'Candidate') {
-            navigate('/candidate/dashboard')
-          } else if (user.role === 'HR_Manager') {
-            navigate('/hr/dashboard')
-          } else {
-            navigate('/admin/dashboard')
+          if (user.role === 'Candidate') navigate('/candidate/dashboard')
+          else if (user.role === 'HR_Manager') navigate('/hr/dashboard')
+          else navigate('/admin/dashboard')
+          return
+        } catch {
+          // Admin demo accounts cannot be auto-registered through public registration.
+          if (data.role === 'Admin') {
+            toast.error('Admin login failed. Please ensure the admin account exists on the backend.')
+            return
           }
-        } catch (apiError) {
-          toast.error('Invalid credentials. Please use demo credentials or check your login details.')
+
+          // Backend doesn't have demo accounts — register them on the fly for non-admin users
+          try {
+            const names: Record<string, string> = {
+              Candidate: 'John Doe',
+              HR_Manager: 'Jane Smith',
+            }
+            const regRes = await api.post('/auth/register', {
+              role: data.role,
+              name: names[data.role],
+              email: data.email,
+              phone: '0000000000',
+              password: data.password,
+              companyName: data.role === 'HR_Manager' ? 'Tech Corp Inc.' : undefined,
+            })
+            const { user, token, refreshToken } = regRes.data.data
+            login(user, token, refreshToken)
+            toast.success('Welcome back!')
+            if (user.role === 'Candidate') navigate('/candidate/dashboard')
+            else if (user.role === 'HR_Manager') navigate('/hr/dashboard')
+            else navigate('/admin/dashboard')
+            return
+          } catch {
+            // Account already exists — try login again
+            try {
+              const retryRes = await api.post('/auth/login', data)
+              const { user, token, refreshToken } = retryRes.data.data
+              login(user, token, refreshToken)
+              toast.success('Welcome back!')
+              if (user.role === 'Candidate') navigate('/candidate/dashboard')
+              else if (user.role === 'HR_Manager') navigate('/hr/dashboard')
+              else navigate('/admin/dashboard')
+              return
+            } catch {
+              toast.error('Demo login failed. Please try again.')
+            }
+          }
         }
+      } else {
+        // Real credentials
+        const response = await api.post('/auth/login', data)
+        const { user, token, refreshToken } = response.data.data
+        login(user, token, refreshToken)
+        toast.success('Welcome back!')
+        if (user.role === 'Candidate') navigate('/candidate/dashboard')
+        else if (user.role === 'HR_Manager') navigate('/hr/dashboard')
+        else navigate('/admin/dashboard')
       }
     } catch (error: any) {
       console.error('Login error:', error)
-      toast.error('Login failed. Please try again.')
+      toast.error(error?.response?.data?.error?.message || 'Login failed. Please try again.')
     } finally {
       setIsLoading(false)
     }
@@ -130,7 +148,7 @@ export default function LoginPage() {
             <div className="text-xs text-blue-800 space-y-1">
               <p><span className="font-medium">Candidate:</span> candidate@demo.com / candidate123</p>
               <p><span className="font-medium">HR Manager:</span> hr@demo.com / hr123</p>
-              <p><span className="font-medium">Admin:</span> admin@demo.com / admin123</p>
+              <p><span className="font-medium">Admin:</span> admin@system.com / Admin@123</p>
             </div>
             <button
               type="button"

@@ -1,173 +1,208 @@
-# HR Recruitment and Resume Screening System
+# HR Recruitment & Resume Screening System
+### n8n + Kiro + Google Drive + AI Integration
 
-A comprehensive platform for automating candidate evaluation through intelligent resume parsing, AI-powered matching, and workflow management.
+An AI-powered HR Recruitment and Resume Screening platform that automates hiring workflows using **n8n**, **Google Drive**, **LLM APIs** (OpenAI/Gemini), **PostgreSQL**, and a modern full-stack web application.
 
-## Features
+---
 
-- **Multi-role Authentication**: Secure access for Candidates, HR Managers, and Admins with MFA support
-- **Resume Intelligence**: Multi-format parsing (PDF, DOCX, TXT) with NLP-based extraction
-- **AI-Powered Matching**: Semantic skill matching, candidate ranking, and automated screening
-- **Talent Management**: Searchable talent pool with intelligent recommendations
-- **Communication & Scheduling**: Automated emails and calendar-integrated interview scheduling
-- **Analytics & Reporting**: Recruitment metrics, diversity tracking, and hiring trends
-- **Integrations**: Job portals, calendar systems, and social profile analysis
+## Architecture
+
+```
+Google Drive (Resumes_Received folder)
+       ↓
+n8n Workflow Engine (10 automated workflows)
+       ↓
+AI Resume Parsing (OpenAI GPT / Google Gemini)
+       ↓
+Candidate Evaluation & Scoring
+       ↓
+PostgreSQL Database
+       ↓
+Backend APIs (Node.js + Express)
+       ↓
+Frontend Dashboard (React + Vite)
+```
+
+---
 
 ## Tech Stack
 
-- **Backend**: Node.js, Express, TypeScript
-- **Database**: PostgreSQL, Redis, Elasticsearch
-- **File Storage**: AWS S3
-- **Authentication**: JWT, OAuth 2.0, TOTP (MFA)
-- **AI/ML**: spaCy, Transformers, Sentence-BERT, LangChain
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, Zustand, Framer Motion |
+| Backend | Node.js, Express, TypeScript (port 3000) |
+| Database | PostgreSQL 16, Redis |
+| Storage | Google Drive via Apps Script (no OAuth needed) |
+| AI | OpenAI GPT-4o-mini / Google Gemini |
+| Automation | n8n (10 workflows) |
+| Logging | Google Sheets |
 
-## Prerequisites
+---
 
-- Node.js 18+ and npm
-- PostgreSQL 14+
-- Redis 7+
-- Elasticsearch 8+ (optional, for advanced search)
-- AWS account (for S3 storage)
+## n8n Automation Workflows
 
-## Installation
+| # | Workflow | Trigger | Action |
+|---|---|---|---|
+| 1 | Resume Upload Pipeline | Google Drive file created | Download → Extract → Store in DB |
+| 2 | AI Resume Parsing | After upload | Send to GPT/Gemini → Structured profile |
+| 3 | Candidate Evaluation | Daily | Match candidates to jobs → Fit score |
+| 4 | Candidate Ranking | After evaluation | Sort by score → Shortlist |
+| 5 | Google Sheets Logging | After scoring | Log results to HR spreadsheet |
+| 6 | HR Notification | Fit score ≥ 75 | Gmail + Slack + Discord alert |
+| 7 | Candidate Communication | Status change | Automated emails (applied/interview/offer/reject) |
+| 8 | Interview Scheduling | HR selects candidate | Google Calendar / Outlook booking |
+| 9 | Talent Pool Management | Ongoing | Store reusable candidate data |
+| 10 | Weekly Analytics | Every Monday | Generate metrics → Email HR report |
 
-1. Clone the repository:
-```bash
-git clone <repository-url>
-cd hr-recruitment-system
+---
+
+## Decision Rules (AI Scoring)
+
+| Score | Decision |
+|---|---|
+| 75 – 100 | ✅ Shortlist |
+| 50 – 74 | 🔄 Consider |
+| 0 – 49 | ❌ Reject |
+
+---
+
+## Backend API Endpoints
+
+### Core Recruitment
+```
+GET  /api/jobs                    — List active jobs
+POST /api/jobs                    — Create job posting
+PUT  /api/jobs/:id                — Update job
+DELETE /api/jobs/:id              — Close job
+
+GET  /api/candidates              — List all candidates with AI scores
+GET  /api/candidates/:id          — Candidate detail + history
+POST /api/candidates              — Create/upsert candidate profile
+
+GET  /api/applications            — List all applications
+POST /api/applications            — Submit application (uploads resume to Google Drive)
+
+GET  /api/shortlists              — All shortlisted candidates (score ≥ 75)
+GET  /api/shortlists/job/:jobId   — Shortlist for specific job
+
+GET  /api/analytics               — Live recruitment metrics
+POST /api/analytics               — Store analytics report
 ```
 
-2. Install dependencies:
+### n8n Webhook Endpoints
+```
+POST /api/n8n/resume-uploaded       — Workflow 1: Save parsed resume to DB
+POST /api/n8n/evaluation-result     — Workflow 3: Save AI score + decision
+POST /api/n8n/weekly-analytics      — Workflow 10: Store weekly report
+POST /api/n8n/interview-scheduled   — Workflow 8: Save interview booking
+GET  /api/n8n/pending-evaluations   — Candidates awaiting AI scoring
+GET  /api/n8n/active-jobs           — Active job descriptions for matching
+```
+
+---
+
+## Database Tables
+
+| Table | Purpose |
+|---|---|
+| `users` | All user accounts (Candidate / HR Manager / Admin) |
+| `jobs` | Job postings |
+| `candidate_profiles` | Parsed candidate data from resumes |
+| `applications` | Job applications with Drive resume links |
+| `resume_scores` | AI evaluation results (fit score, decision, strengths, gaps) |
+| `interviews` | Scheduled interviews |
+| `analytics` | Weekly/daily recruitment metrics |
+| `company_profiles` | HR manager company info |
+| `builder_documents` | Resume/CV/cover letter builder output |
+| `vault_documents` | Secure document storage |
+| `blog_posts` | Candidate accomplishment blog |
+
+---
+
+## User Roles
+
+### Candidate
+- Browse and apply for jobs (resume uploaded to Google Drive)
+- Build CV / Resume / Cover Letter
+- Track application status
+- Document vault
+- Blog / accomplishments
+
+### HR Manager
+- Post and manage jobs
+- View AI-scored candidates
+- See shortlists (score ≥ 75)
+- Schedule interviews
+- Analytics dashboard (live from DB)
+- Talent pool
+
+### Admin
+- User management
+- System settings
+- Audit logs
+
+---
+
+## Quick Start
+
 ```bash
+# 1. Install dependencies
 npm install
-```
+cd client && npm install && cd ..
 
-3. Set up environment variables:
-```bash
+# 2. Configure environment
 cp .env.example .env
-# Edit .env with your configuration
-```
+# Edit .env — set DB credentials, Google Drive script URL, AI keys
 
-4. Set up the database:
-```bash
-# Create PostgreSQL database
-createdb hr_recruitment
-
-# Run migrations
+# 3. Run migrations
 npm run migrate
-```
 
-5. Start Redis:
-```bash
-redis-server
-```
+# 4. Seed sample data
+npm run seed
 
-6. Start the development server:
-```bash
+# 5. Start backend
 npm run dev
+
+# 6. Start frontend (from client/)
+cd client && npm run dev
 ```
 
-The API will be available at `http://localhost:3000`
+**Frontend**: http://localhost:5173  
+**Backend**: http://localhost:3000  
+**Health check**: http://localhost:3000/health
 
-## Project Structure
+---
 
-```
-├── src/
-│   ├── config/          # Configuration files
-│   ├── database/        # Database migrations and seeds
-│   ├── middleware/      # Express middleware
-│   ├── routes/          # API routes
-│   ├── controllers/     # Request handlers
-│   ├── services/        # Business logic
-│   ├── models/          # Data models
-│   ├── types/           # TypeScript types
-│   ├── utils/           # Utility functions
-│   ├── app.ts           # Express app setup
-│   └── server.ts        # Server entry point
-├── tests/               # Test files
-├── logs/                # Application logs
-├── .env.example         # Environment variables template
-├── package.json         # Dependencies
-├── tsconfig.json        # TypeScript configuration
-└── knexfile.ts          # Database configuration
-```
+## Google Drive Setup (No OAuth Required)
 
-## Available Scripts
+1. Go to [script.google.com](https://script.google.com) → New project
+2. Paste the Apps Script code (see `docs/apps-script.js`)
+3. Deploy → Web app → Execute as: **Me** → Access: **Anyone**
+4. Copy the deployment URL to `.env` as `GOOGLE_DRIVE_SCRIPT_URL`
 
-- `npm run dev` - Start development server with hot reload
-- `npm run build` - Build for production
-- `npm start` - Start production server
-- `npm test` - Run tests
-- `npm run test:watch` - Run tests in watch mode
-- `npm run migrate` - Run database migrations
-- `npm run migrate:rollback` - Rollback last migration
-- `npm run seed` - Seed database with sample data
+---
 
-## API Documentation
+## n8n Setup
 
-### Health Check
-```
-GET /health
-```
+1. Install n8n: `npm install -g n8n` or use [n8n.cloud](https://n8n.cloud)
+2. Import workflow JSONs from `docs/n8n-workflows/`
+3. Configure credentials: Google Drive, OpenAI/Gemini, Gmail, PostgreSQL
+4. Set webhook URLs to point to `http://localhost:3000/api/n8n/*`
+5. Activate all workflows
 
-### Authentication Endpoints (Coming Soon)
-```
-POST /api/auth/register
-POST /api/auth/login
-POST /api/auth/logout
-POST /api/auth/refresh
-POST /api/auth/forgot-password
-POST /api/auth/reset-password
-```
-
-### User Endpoints (Coming Soon)
-```
-GET /api/users/profile
-PUT /api/users/profile
-POST /api/users/profile-picture
-DELETE /api/users/profile-picture
-```
-
-More endpoints will be added as development progresses.
-
-## Environment Variables
-
-See `.env.example` for all available configuration options.
-
-Key variables:
-- `NODE_ENV` - Environment (development/production)
-- `PORT` - Server port
-- `DB_*` - Database connection settings
-- `REDIS_*` - Redis connection settings
-- `AWS_*` - AWS S3 configuration
-- `JWT_SECRET` - JWT signing secret
-- `SMTP_*` - Email configuration
+---
 
 ## Security
 
-- All passwords are hashed using bcrypt
-- JWT tokens for stateless authentication
-- Multi-factor authentication (TOTP/SMS)
+- JWT authentication with refresh tokens
+- Role-based access control (Candidate / HR Manager / Admin)
+- Resume files encrypted in Google Drive
 - Rate limiting on all endpoints
-- CORS and Helmet security headers
-- Data encryption at rest and in transit
-- Comprehensive audit logging
+- Helmet security headers
+- Audit logging
 
-## Testing
-
-Run the test suite:
-```bash
-npm test
-```
-
-Run tests with coverage:
-```bash
-npm test -- --coverage
-```
+---
 
 ## License
 
 MIT
-
-## Support
-
-For issues and questions, please open an issue on GitHub.

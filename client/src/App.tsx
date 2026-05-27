@@ -34,6 +34,7 @@ import CompanyProfile from './pages/hr/CompanyProfile'
 
 // Admin Pages
 import AdminDashboard from './pages/admin/Dashboard'
+import Approvals from './pages/admin/Approvals'
 import UserManagement from './pages/admin/UserManagement'
 import SystemSettings from './pages/admin/SystemSettings'
 
@@ -42,7 +43,7 @@ import NotFoundPage from './pages/NotFoundPage'
 
 function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
         {/* Public Routes */}
         <Route element={<AuthLayout />}>
@@ -78,6 +79,7 @@ function App() {
 
             {/* Admin Routes */}
             <Route path="/admin/dashboard" element={<AdminDashboard />} />
+            <Route path="/admin/approvals" element={<Approvals />} />
             <Route path="/admin/users" element={<UserManagement />} />
             <Route path="/admin/settings" element={<SystemSettings />} />
           </Route>

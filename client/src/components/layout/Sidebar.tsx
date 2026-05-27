@@ -26,7 +26,7 @@ export default function Sidebar() {
     { name: 'Cover Letter', href: '/candidate/cover-letter-builder', icon: FileText },
     { name: 'CV Builder', href: '/candidate/cv-builder', icon: FileText },
     { name: 'Document Vault', href: '/candidate/vault', icon: FolderLock },
-    { name: 'My Blog', href: '/candidate/blog', icon: BookOpen },
+    { name: 'Blogs', href: '/candidate/blog', icon: BookOpen },
     { name: 'Profile', href: '/candidate/profile', icon: UserCircle },
   ]
 
@@ -41,6 +41,7 @@ export default function Sidebar() {
 
   const adminNav = [
     { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
+    { name: 'Approvals', href: '/admin/approvals', icon: FileText },
     { name: 'User Management', href: '/admin/users', icon: Users },
     { name: 'System Settings', href: '/admin/settings', icon: Settings },
   ]

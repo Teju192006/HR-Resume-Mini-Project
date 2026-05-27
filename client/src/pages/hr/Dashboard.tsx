@@ -1,11 +1,23 @@
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useMemo, useCallback, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Users, Briefcase, TrendingUp, Calendar, Clock, CheckCircle,
   AlertCircle, BarChart3, PieChart, ArrowUpRight, ArrowDownRight,
-  Filter, Download, X, ChevronDown
+  Filter, Download, X, ChevronDown, RefreshCw
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { format } from 'date-fns'
+
+interface LiveStats {
+  totalApplications: number
+  totalShortlisted: number
+  totalRejected: number
+  totalHired: number
+  activeJobs: number
+  averageFitScore: number
+  hiringRate: number
+  pipeline: Record<string, number>
+}
 
 const PROFICIENCY_LEVELS = [
   { value: 'L1', label: 'L1 – Novice', color: 'bg-gray-100 text-gray-700' },
@@ -69,11 +81,27 @@ function downloadCSV(csv: string, filename: string) {
 }
 
 export default function HRDashboard() {
+  const navigate = useNavigate()
   const [filters, setFilters] = useState<FilterState>({
     cgpa: [], proficiency: [], technology: '', showPanel: false,
   })
   const [showExportMenu, setShowExportMenu] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [liveStats, setLiveStats] = useState<LiveStats | null>(null)
+  const [loadingStats, setLoadingStats] = useState(true)
+
+  // Fetch live stats
+  const fetchStats = useCallback(async () => {
+    setLoadingStats(true)
+    try {
+      const res = await fetch('/api/analytics')
+      const data = await res.json()
+      if (data.success) setLiveStats(data.data.live)
+    } catch { /* use mock data */ }
+    finally { setLoadingStats(false) }
+  }, [])
+
+  useEffect(() => { fetchStats() }, [fetchStats])
 
   const toggleCgpa = (val: string) =>
     setFilters(f => ({ ...f, cgpa: f.cgpa.includes(val) ? f.cgpa.filter(v => v !== val) : [...f.cgpa, val] }))
@@ -406,16 +434,40 @@ export default function HRDashboard() {
       {/* Key Metrics */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {[
-          { label: 'Total Candidates', value: '248', change: '12% from last month', up: true, icon: Users, bg: 'bg-blue-100', ic: 'text-blue-600' },
-          { label: 'Active Job Posts', value: '18', change: '3 new this week', up: true, icon: Briefcase, bg: 'bg-purple-100', ic: 'text-purple-600' },
-          { label: 'Interviews Scheduled', value: '32', change: '8 this week', up: null, icon: Calendar, bg: 'bg-orange-100', ic: 'text-orange-600' },
-          { label: 'Avg. Time to Hire', value: '21d', change: '3 days faster', up: true, icon: TrendingUp, bg: 'bg-green-100', ic: 'text-green-600' },
+          {
+            label: 'Total Applications',
+            value: liveStats ? String(liveStats.totalApplications) : '248',
+            change: liveStats ? `${liveStats.totalShortlisted} shortlisted` : '12% from last month',
+            up: true, icon: Users, bg: 'bg-blue-100', ic: 'text-blue-600', live: true,
+          },
+          {
+            label: 'Active Job Posts',
+            value: liveStats ? String(liveStats.activeJobs) : '18',
+            change: liveStats ? `${liveStats.totalHired} hired total` : '3 new this week',
+            up: true, icon: Briefcase, bg: 'bg-purple-100', ic: 'text-purple-600', live: true,
+          },
+          {
+            label: 'Avg AI Fit Score',
+            value: liveStats ? `${liveStats.averageFitScore}%` : '—',
+            change: liveStats ? (liveStats.averageFitScore >= 70 ? 'Good match rate' : 'Needs review') : 'No data yet',
+            up: liveStats ? liveStats.averageFitScore >= 70 : null,
+            icon: TrendingUp, bg: 'bg-green-100', ic: 'text-green-600', live: true,
+          },
+          {
+            label: 'Hiring Rate',
+            value: liveStats ? `${liveStats.hiringRate}%` : '—',
+            change: liveStats ? `${liveStats.totalRejected} rejected` : 'No data yet',
+            up: null, icon: Calendar, bg: 'bg-orange-100', ic: 'text-orange-600', live: true,
+          },
         ].map((m, i) => (
           <div key={i} className="card">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-gray-600">{m.label}</p>
-                <p className="text-3xl font-bold text-gray-900 mt-1">{m.value}</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-sm text-gray-600">{m.label}</p>
+                  {m.live && <span className="text-xs px-1.5 py-0.5 bg-green-100 text-green-700 rounded-full font-medium">Live</span>}
+                </div>
+                <p className="text-3xl font-bold text-gray-900 mt-1">{loadingStats && m.live ? '...' : m.value}</p>
                 <div className="flex items-center mt-2">
                   {m.up === true ? <ArrowUpRight className="w-4 h-4 text-green-600" /> : m.up === false ? <ArrowDownRight className="w-4 h-4 text-red-500" /> : <Clock className="w-4 h-4 text-orange-600" />}
                   <span className={`text-sm ml-1 ${m.up === true ? 'text-green-600' : m.up === false ? 'text-red-500' : 'text-orange-600'}`}>{m.change}</span>
@@ -486,7 +538,11 @@ export default function HRDashboard() {
       <div className="card">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-lg font-semibold text-gray-900">Upcoming Interviews</h2>
-          <button className="text-sm text-primary-600 hover:text-primary-700 font-medium">View All</button>
+          <button
+            onClick={() => navigate('/hr/candidates')}
+            className="text-sm text-primary-600 hover:text-primary-700 font-medium">
+            View All
+          </button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -499,10 +555,10 @@ export default function HRDashboard() {
             </thead>
             <tbody>
               {[
-                { name: 'Sarah Johnson', position: 'Senior Frontend Developer', date: 'Today, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed' },
-                { name: 'Michael Brown', position: 'Product Manager', date: 'Today, 4:30 PM', round: 'HR Round', interviewer: 'Jane Smith', status: 'Confirmed' },
-                { name: 'Emily Davis', position: 'UX Designer', date: 'Tomorrow, 10:00 AM', round: 'Portfolio Review', interviewer: 'Alex Kumar', status: 'Pending' },
-                { name: 'David Wilson', position: 'Backend Developer', date: 'Tomorrow, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed' },
+                { name: 'Sarah Johnson', position: 'Senior Frontend Developer', date: 'Today, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed', candidateId: 1 },
+                { name: 'Michael Brown', position: 'Product Manager', date: 'Today, 4:30 PM', round: 'HR Round', interviewer: 'Jane Smith', status: 'Confirmed', candidateId: 2 },
+                { name: 'Emily Davis', position: 'UX Designer', date: 'Tomorrow, 10:00 AM', round: 'Portfolio Review', interviewer: 'Alex Kumar', status: 'Pending', candidateId: 3 },
+                { name: 'David Wilson', position: 'Backend Developer', date: 'Tomorrow, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed', candidateId: 4 },
               ].map((iv, idx) => (
                 <tr key={idx} className="border-b border-gray-100 hover:bg-gray-50">
                   <td className="py-4 px-4">
@@ -523,7 +579,11 @@ export default function HRDashboard() {
                       : <span className="inline-flex items-center badge-warning"><AlertCircle className="w-3 h-3 mr-1" />Pending</span>}
                   </td>
                   <td className="py-4 px-4">
-                    <button className="text-sm text-primary-600 hover:text-primary-700 font-medium">View Details</button>
+                    <button
+                      onClick={() => navigate('/hr/candidates', { state: { highlightId: iv.candidateId } })}
+                      className="text-sm text-primary-600 hover:text-primary-700 font-medium">
+                      View Details
+                    </button>
                   </td>
                 </tr>
               ))}

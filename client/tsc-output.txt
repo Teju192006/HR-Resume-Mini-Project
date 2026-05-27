@@ -1,0 +1,24 @@
+﻿src/components/AIChatbot.tsx(314,21): error TS2322: Type 'unknown' is not assignable to type 'ReactNode'.
+src/components/AIChatbot.tsx(336,25): error TS2322: Type 'unknown' is not assignable to type 'ReactNode'.
+src/lib/builderDocumentPdf.ts(176,39): error TS7006: Parameter 's' implicitly has an 'any' type.
+src/lib/builderDocumentPdf.ts(176,42): error TS7006: Parameter 'i' implicitly has an 'any' type.
+src/pages/admin/Approvals.tsx(43,9): error TS6133: 'navigate' is declared but its value is never read.
+src/pages/admin/Approvals.tsx(43,20): error TS2552: Cannot find name 'useNavigate'. Did you mean 'navigate'?
+src/pages/admin/Dashboard.tsx(2,91): error TS6133: 'Clock' is declared but its value is never read.
+src/pages/candidate/ApplicationDetails.tsx(6,40): error TS6133: 'Loader2' is declared but its value is never read.
+src/pages/candidate/ApplicationDetails.tsx(107,17): error TS6133: 'lineHeight' is declared but its value is never read.
+src/pages/candidate/ApplicationDetails.tsx(172,15): error TS6133: 'setApp' is declared but its value is never read.
+src/pages/candidate/Dashboard.tsx(88,9): error TS6133: 'publishedPosts' is declared but its value is never read.
+src/pages/candidate/JobListings.tsx(5,13): error TS6133: 'ExternalLink' is declared but its value is never read.
+src/pages/candidate/JobListings.tsx(5,27): error TS6133: 'Filter' is declared but its value is never read.
+src/pages/candidate/JobListings.tsx(7,3): error TS6133: 'ChevronDown' is declared but its value is never read.
+src/pages/candidate/ProfilePage.tsx(4,64): error TS6133: 'Briefcase' is declared but its value is never read.
+src/pages/candidate/ProfilePage.tsx(45,11): error TS6133: 'user' is declared but its value is never read.
+src/pages/candidate/ResumeBuilder.tsx(1,44): error TS6133: 'useRef' is declared but its value is never read.
+src/pages/hr/CompanyProfile.tsx(2,53): error TS6133: 'Briefcase' is declared but its value is never read.
+src/pages/hr/Dashboard.tsx(6,37): error TS6133: 'RefreshCw' is declared but its value is never read.
+src/pages/hr/JobApplicants.tsx(4,22): error TS6133: 'Filter' is declared but its value is never read.
+src/pages/hr/JobApplicants.tsx(5,24): error TS6133: 'Layers' is declared but its value is never read.
+src/pages/hr/JobPostings.tsx(406,9): error TS6133: 'handleViewApplicants' is declared but its value is never read.
+src/pages/hr/TalentPool.tsx(5,60): error TS6133: 'GripVertical' is declared but its value is never read.
+src/pages/hr/TalentPool.tsx(6,14): error TS6133: 'Edit2' is declared but its value is never read.

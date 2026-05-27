@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Search, MapPin, DollarSign, Briefcase, Clock, Building2,
@@ -7,6 +7,8 @@ import {
   ChevronDown, Send, Eye
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import api from '../../lib/api'
+import { BuilderDoc, builderDocumentToPdfFile } from '../../lib/builderDocumentPdf'
 import { useAuthStore } from '../../store/authStore'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -99,16 +101,16 @@ const WORK_MODE_STYLES = {
   hybrid:  'bg-purple-100 text-purple-700',
 }
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-
 // ── Apply Modal ───────────────────────────────────────────────────────────────
-function ApplyModal({ job, onClose, onApplied }: {
+function ApplyModal({ job, onClose, onApplied, builderDocs }: {
   job: Job
   onClose: () => void
   onApplied: (jobId: number) => void
+  builderDocs: BuilderDoc[]
 }) {
   const { user } = useAuthStore()
   const fileRef = useRef<HTMLInputElement>(null)
+  const coverLetterRef = useRef<HTMLInputElement>(null)
 
   const [form, setForm] = useState({
     name: user?.name ?? '',
@@ -117,14 +119,40 @@ function ApplyModal({ job, onClose, onApplied }: {
     coverLetter: '',
   })
   const [resumeFile, setResumeFile] = useState<File | null>(null)
+  const [coverLetterFile, setCoverLetterFile] = useState<File | null>(null)
+  const [selectedBuilderResume, setSelectedBuilderResume] = useState<BuilderDoc | null>(null)
+  const [selectedBuilderCoverLetter, setSelectedBuilderCoverLetter] = useState<BuilderDoc | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  const [coverLetterDragOver, setCoverLetterDragOver] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const set = (k: string, v: string) => {
     setForm(f => ({ ...f, [k]: v }))
     setErrors(e => ({ ...e, [k]: '' }))
+    // If user types a cover letter, clear any uploaded/selected cover letter files
+    if (k === 'coverLetter') {
+      if (v && coverLetterFile) setCoverLetterFile(null)
+      if (v) setSelectedBuilderCoverLetter(null)
+    }
   }
+
+  const builderResumeDocs = builderDocs.filter(d => d.type === 'resume' || d.type === 'cv')
+  const builderCoverLetters = builderDocs.filter(d => d.type === 'cover_letter')
+
+  const handleSelectBuilderResume = (doc: BuilderDoc) => {
+    setSelectedBuilderResume(doc)
+    setResumeFile(null)
+    setErrors(e => ({ ...e, resume: '' }))
+  }
+
+  const handleSelectBuilderCoverLetter = (doc: BuilderDoc) => {
+    setSelectedBuilderCoverLetter(doc)
+    setCoverLetterFile(null)
+  }
+
+  const clearSelectedBuilderResume = () => setSelectedBuilderResume(null)
+  const clearSelectedBuilderCoverLetter = () => setSelectedBuilderCoverLetter(null)
 
   const validate = () => {
     const e: Record<string, string> = {}
@@ -132,38 +160,86 @@ function ApplyModal({ job, onClose, onApplied }: {
     if (!form.email.trim()) e.email = 'Email is required'
     else if (!/\S+@\S+\.\S+/.test(form.email)) e.email = 'Enter a valid email'
     if (!form.phone.trim()) e.phone = 'Phone number is required'
-    if (!resumeFile)        e.resume = 'Please upload your resume'
+    if (!resumeFile && !selectedBuilderResume) e.resume = 'Please upload your resume or CV'
     setErrors(e)
     return Object.keys(e).length === 0
   }
 
-  const handleFile = (file: File) => {
-    const allowed = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
-    if (!allowed.includes(file.type)) { toast.error('Only PDF or DOC/DOCX files are accepted'); return }
+  const allowedFileTypes = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+
+  const handleResumeFile = (file: File) => {
+    if (!allowedFileTypes.includes(file.type)) { toast.error('Only PDF or DOC/DOCX files are accepted'); return }
     if (file.size > 5 * 1024 * 1024) { toast.error('File size must be under 5MB'); return }
     setResumeFile(file)
+    setSelectedBuilderResume(null)
     setErrors(e => ({ ...e, resume: '' }))
   }
 
-  const handleDrop = (e: React.DragEvent) => {
+  const handleCoverLetterFile = (file: File) => {
+    if (!allowedFileTypes.includes(file.type)) { toast.error('Only PDF or DOC/DOCX files are accepted'); return }
+    if (file.size > 5 * 1024 * 1024) { toast.error('File size must be under 5MB'); return }
+    setCoverLetterFile(file)
+    setSelectedBuilderCoverLetter(null)
+    // Clear any typed cover letter when a file is chosen
+    set('coverLetter', '')
+  }
+
+  const handleResumeDrop = (e: React.DragEvent) => {
     e.preventDefault(); setDragOver(false)
     const file = e.dataTransfer.files[0]
-    if (file) handleFile(file)
+    if (file) handleResumeFile(file)
+  }
+
+  const handleCoverLetterDrop = (e: React.DragEvent) => {
+    e.preventDefault(); setCoverLetterDragOver(false)
+    const file = e.dataTransfer.files[0]
+    if (file) handleCoverLetterFile(file)
   }
 
   const handleSubmit = async () => {
     if (!validate()) return
+    const resumeSource = selectedBuilderResume ? `saved builder document "${selectedBuilderResume.title}"` : resumeFile?.name
+    const coverLetterSource = selectedBuilderCoverLetter ? `saved builder document "${selectedBuilderCoverLetter.title}"` : coverLetterFile?.name
+    const confirmation = window.confirm(
+      `You are about to submit your application with ${resumeSource}${coverLetterSource ? ` and cover letter ${coverLetterSource}` : ''}. Continue?`
+    )
+    if (!confirmation) return
+
     setSubmitting(true)
     const tid = toast.loading('Submitting application...')
     try {
-      await sleep(1400) // simulate POST /api/applications
+      const formData = new FormData()
+      formData.append('name', form.name)
+      formData.append('email', form.email)
+      formData.append('phone', form.phone)
+      formData.append('coverLetter', form.coverLetter)
+      formData.append('jobId', String(job.id))
+      formData.append('jobTitle', job.title)
+      formData.append('company', job.company)
+
+      const resumeUploadFile = resumeFile ?? (selectedBuilderResume ? await builderDocumentToPdfFile(selectedBuilderResume) : null)
+      if (!resumeUploadFile) {
+        throw new Error('Resume file is required')
+      }
+      formData.append('resume', resumeUploadFile)
+
+      const coverLetterUploadFile = coverLetterFile ?? (selectedBuilderCoverLetter ? await builderDocumentToPdfFile(selectedBuilderCoverLetter) : null)
+      if (coverLetterUploadFile) {
+        formData.append('coverLetterFile', coverLetterUploadFile)
+      }
+
+      const res = await fetch('/api/applications', { method: 'POST', body: formData })
+      const data = await res.json()
+
+      if (!res.ok) throw new Error(data?.error?.message || 'Submission failed')
+
       toast.dismiss(tid)
-      toast.success(`Application submitted for "${job.title}" at ${job.company}!`, { duration: 4000, icon: '🎉' })
+      toast.success(data?.data?.message || 'Application submitted!', { duration: 4000, icon: '🎉' })
       onApplied(job.id)
       onClose()
-    } catch {
+    } catch (err: unknown) {
       toast.dismiss(tid)
-      toast.error('Submission failed. Please try again.')
+      toast.error(err instanceof Error ? err.message : 'Submission failed. Please try again.')
     } finally {
       setSubmitting(false)
     }
@@ -247,13 +323,13 @@ function ApplyModal({ job, onClose, onApplied }: {
                 </div>
               </div>
 
-              {/* Resume upload */}
+              {/* Resume / CV upload */}
               <div>
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Resume *</p>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Resume / CV *</p>
                 <div
                   onDragOver={e => { e.preventDefault(); setDragOver(true) }}
                   onDragLeave={() => setDragOver(false)}
-                  onDrop={handleDrop}
+                  onDrop={handleResumeDrop}
                   onClick={() => fileRef.current?.click()}
                   className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-all ${
                     dragOver ? 'border-blue-400 bg-blue-50' :
@@ -262,7 +338,7 @@ function ApplyModal({ job, onClose, onApplied }: {
                     'border-gray-200 hover:border-blue-300 hover:bg-blue-50/30'
                   }`}>
                   <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" className="hidden"
-                    onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
+                    onChange={e => e.target.files?.[0] && handleResumeFile(e.target.files[0])} />
                   {resumeFile ? (
                     <div className="flex items-center justify-center gap-2">
                       <FileText className="w-5 h-5 text-green-600" />
@@ -275,33 +351,130 @@ function ApplyModal({ job, onClose, onApplied }: {
                   ) : (
                     <>
                       <Upload className="w-7 h-7 text-gray-400 mx-auto mb-2" />
-                      <p className="text-sm font-medium text-gray-700">Drop your resume here or <span className="text-blue-600">browse</span></p>
+                      <p className="text-sm font-medium text-gray-700">Drop your CV or resume here or <span className="text-blue-600 underline">browse</span></p>
                       <p className="text-xs text-gray-400 mt-1">PDF, DOC, DOCX · Max 5MB</p>
                     </>
                   )}
                 </div>
                 {errors.resume && <p className="text-xs text-red-500 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.resume}</p>}
+
+                {builderResumeDocs.length > 0 && (
+                  <div className="mt-4 rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Saved builder resume/CV</p>
+                      {selectedBuilderResume && (
+                        <button type="button" onClick={clearSelectedBuilderResume}
+                          className="text-xs text-blue-600 hover:underline">Remove</button>
+                      )}
+                    </div>
+                    {selectedBuilderResume ? (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700">
+                        Using saved document: <span className="font-medium">{selectedBuilderResume.title}</span>
+                      </div>
+                    ) : (
+                      <div className="grid gap-2">
+                        {builderResumeDocs.map(doc => (
+                          <button key={doc.id} type="button" onClick={() => handleSelectBuilderResume(doc)}
+                            className="w-full text-left rounded-xl border border-gray-200 bg-white p-3 text-sm hover:border-blue-300 hover:bg-blue-50 transition-colors">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <p className="font-medium text-gray-900 truncate">{doc.title}</p>
+                                <p className="text-xs text-gray-500 capitalize">{doc.type.replace('_', ' ')}</p>
+                              </div>
+                              <span className="text-xs text-blue-600">Use</span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* Cover letter */}
+              {/* Cover letter upload */}
               <div>
                 <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2 block">
                   Cover Letter <span className="normal-case font-normal text-gray-400">(optional)</span>
                 </label>
-                <textarea value={form.coverLetter} onChange={e => set('coverLetter', e.target.value)}
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm resize-none h-24 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
-                  placeholder={`Tell ${job.company} why you're a great fit for this role...`} />
-                <p className="text-xs text-gray-400 mt-1 text-right">{form.coverLetter.length}/500</p>
+                <div
+                  onDragOver={e => { e.preventDefault(); setCoverLetterDragOver(true) }}
+                  onDragLeave={() => setCoverLetterDragOver(false)}
+                  onDrop={handleCoverLetterDrop}
+                  onClick={() => coverLetterRef.current?.click()}
+                  className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-all ${
+                    coverLetterDragOver ? 'border-blue-400 bg-blue-50' :
+                    coverLetterFile ? 'border-green-400 bg-green-50' :
+                    'border-gray-200 hover:border-blue-300 hover:bg-blue-50/30'
+                  }`}>
+                  <input ref={coverLetterRef} type="file" accept=".pdf,.doc,.docx" className="hidden"
+                    onChange={e => e.target.files?.[0] && handleCoverLetterFile(e.target.files[0])} />
+                  {coverLetterFile ? (
+                    <div className="flex items-center justify-center gap-2">
+                      <FileText className="w-5 h-5 text-green-600" />
+                      <div className="text-left">
+                        <p className="text-sm font-medium text-green-700">{coverLetterFile.name}</p>
+                        <p className="text-xs text-green-600">{(coverLetterFile.size / 1024).toFixed(0)} KB · Click to replace</p>
+                      </div>
+                      <CheckCircle className="w-4 h-4 text-green-500 ml-auto" />
+                    </div>
+                  ) : (
+                    <>
+                      <Upload className="w-7 h-7 text-gray-400 mx-auto mb-2" />
+                      <p className="text-sm font-medium text-gray-700">Drop your cover letter here or <span className="text-blue-600 underline">browse</span></p>
+                      <p className="text-xs text-gray-400 mt-1">PDF, DOC, DOCX · Max 5MB</p>
+                    </>
+                  )}
+                </div>
+
+                {builderCoverLetters.length > 0 && (
+                  <div className="mt-4 rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Saved builder cover letter</p>
+                      {selectedBuilderCoverLetter && (
+                        <button type="button" onClick={clearSelectedBuilderCoverLetter}
+                          className="text-xs text-blue-600 hover:underline">Remove</button>
+                      )}
+                    </div>
+                    {selectedBuilderCoverLetter ? (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700">
+                        Using saved cover letter: <span className="font-medium">{selectedBuilderCoverLetter.title}</span>
+                      </div>
+                    ) : (
+                      <div className="grid gap-2">
+                        {builderCoverLetters.map(doc => (
+                          <button key={doc.id} type="button" onClick={() => handleSelectBuilderCoverLetter(doc)}
+                            className="w-full text-left rounded-xl border border-gray-200 bg-white p-3 text-sm hover:border-blue-300 hover:bg-blue-50 transition-colors">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <p className="font-medium text-gray-900 truncate">{doc.title}</p>
+                                <p className="text-xs text-gray-500 capitalize">{doc.type.replace('_', ' ')}</p>
+                              </div>
+                              <span className="text-xs text-blue-600">Use</span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {/* Cover letter textarea removed per UX request; file upload and saved builder options remain */}
             </div>
 
             {/* Footer */}
-            <div className="p-5 border-t border-gray-100 flex-shrink-0">
-              <button onClick={handleSubmit} disabled={submitting}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
-                {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Submitting...</> : <><Send className="w-4 h-4" /> Submit Application</>}
-              </button>
-              <p className="text-xs text-gray-400 text-center mt-2">
+            <div className="p-5 border-t border-gray-100 flex-shrink-0 space-y-2">
+              <div className="flex gap-2">
+                <button onClick={onClose} disabled={submitting}
+                  className="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 font-medium hover:bg-gray-50 disabled:opacity-50 transition-colors">
+                  Cancel
+                </button>
+                <button onClick={handleSubmit} disabled={submitting}
+                  className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                  {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Submitting...</> : <><Send className="w-4 h-4" /> Submit Application</>}
+                </button>
+              </div>
+              <p className="text-xs text-gray-400 text-center">
                 By applying you agree to our <span className="text-blue-500 cursor-pointer">Terms of Service</span>
               </p>
             </div>
@@ -405,6 +578,44 @@ export default function JobListings() {
   const [modeFilter, setModeFilter] = useState('all')
   const [sortBy, setSortBy] = useState('recent')
   const [applyTarget, setApplyTarget] = useState<Job | null>(null)
+  const [builderDocs, setBuilderDocs] = useState<BuilderDoc[]>([])
+
+  // Sync applied state from real DB on mount and when a withdrawal happens elsewhere
+  useEffect(() => {
+    const syncApplied = () => {
+      fetch('/api/applications')
+        .then(r => r.json())
+        .then(data => {
+          if (!data?.data) return
+          const appliedJobIds = new Set<number>(
+            (data.data as { job_id: number | null }[])
+              .map(a => a.job_id)
+              .filter((id): id is number => id != null)
+          )
+          setJobs(prev => prev.map(j => ({ ...j, applied: appliedJobIds.has(j.id) })))
+        })
+        .catch(() => { /* silently ignore */ })
+    }
+
+    syncApplied()
+    api.get('/builder/documents')
+      .then(res => setBuilderDocs(res.data.data ?? []))
+      .catch(() => {})
+
+    // Re-sync when another tab/page signals a withdrawal
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'application_withdrawn') syncApplied()
+    }
+    window.addEventListener('storage', onStorage)
+    // Also re-sync on visibility change (user navigates back to this tab)
+    const onVisible = () => { if (document.visibilityState === 'visible') syncApplied() }
+    document.addEventListener('visibilitychange', onVisible)
+
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
 
   const filtered = useMemo(() => {
     let list = jobs.filter(j => {
@@ -445,7 +656,10 @@ export default function JobListings() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Job Listings</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Discover your next career opportunity</p>
+        <p className="text-sm text-gray-500 mt-0.5">
+          Discover your next career opportunity
+          {builderDocs.length > 0 && ` · ${builderDocs.length} saved builder document${builderDocs.length === 1 ? '' : 's'} ready to attach.`}
+        </p>
       </div>
 
       {/* Search & Filters */}
@@ -523,6 +737,7 @@ export default function JobListings() {
       {applyTarget && (
         <ApplyModal
           job={applyTarget}
+          builderDocs={builderDocs}
           onClose={() => setApplyTarget(null)}
           onApplied={handleApplied}
         />
