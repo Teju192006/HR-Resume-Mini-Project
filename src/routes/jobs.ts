@@ -27,6 +27,54 @@ router.get('/:id', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/jobs/:id/applicants — list applicants for a specific job
+router.get('/:id/applicants', async (req: Request, res: Response) => {
+  try {
+    const applicants = await db('applications as a')
+      .leftJoin('jobs as j', 'a.job_id', 'j.id')
+      .leftJoin('candidate_profiles as cp', 'a.candidate_profile_id', 'cp.id')
+      .leftJoin('resume_scores as rs', function () {
+        this.on('rs.application_id', '=', 'a.id')
+          .andOn('rs.id', '=', db.raw('(SELECT id FROM resume_scores WHERE application_id = a.id ORDER BY created_at DESC LIMIT 1)'))
+      })
+      .select(
+        'a.id as application_id',
+        'a.job_id',
+        'j.title as job_title',
+        'j.company as job_company',
+        'a.candidate_profile_id',
+        'a.candidate_name',
+        'a.candidate_email',
+        'a.candidate_phone',
+        'a.status',
+        'a.resume_file_name',
+        'a.resume_drive_view_link',
+        'a.resume_drive_download_link',
+        'a.cover_letter',
+        'a.cover_letter_file_name',
+        'a.cover_letter_drive_view_link',
+        'a.cover_letter_drive_download_link',
+        'a.created_at',
+        'cp.experience',
+        'cp.skills',
+        'cp.summary',
+        'cp.education',
+        'cp.certifications',
+        'rs.fit_score',
+        'rs.decision',
+        'rs.ai_summary',
+        'rs.job_title as evaluated_for_job'
+      )
+      .where('a.job_id', req.params.id)
+      .orderBy('a.created_at', 'desc');
+
+    return res.json({ success: true, data: applicants });
+  } catch (error) {
+    logger.error('Failed to fetch job applicants', { error });
+    return res.status(500).json({ success: false, error: { message: 'Failed to fetch job applicants' } });
+  }
+});
+
 // POST /api/jobs — create job (HR Manager)
 router.post('/', async (req: Request, res: Response) => {
   try {

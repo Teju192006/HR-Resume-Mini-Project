@@ -154,21 +154,31 @@ router.post('/', upload.fields([{ name: 'resume', maxCount: 1 }, { name: 'coverL
         cover_letter_drive_file_id: coverLetterDriveFileId || null,
         cover_letter_drive_view_link: coverLetterViewLink || null,
         cover_letter_drive_download_link: coverLetterDownloadLink || null,
-        status: 'applied',
+        status: 'pending_admin', // Requires Admin approval before HR sees it
       }).returning('id');
       applicationId = appId;
-      logger.info(`Application saved to DB (ID: ${applicationId})`);
+      logger.info(`Application saved to DB (ID: ${applicationId}) — pending admin approval`);
 
-      // Push real-time notification to all HR managers
-      broadcastNotification({
-        id: `app-${applicationId}-${Date.now()}`,
-        type: 'application',
-        title: 'New Application Received',
-        message: `${name} applied for ${jobTitle || 'a position'}${company ? ' at ' + company : ''}`,
-        time: new Date().toISOString(),
-        read: false,
-        icon: 'briefcase',
-      });
+      // Notify all Admins about new application pending approval
+      try {
+        const adminUsers = await db('users').where({ role: 'Admin' }).select('id');
+        const adminPayload = {
+          id: `app-${applicationId}-${Date.now()}`,
+          type: 'application',
+          title: 'New Application — Pending Approval',
+          message: `${name} applied for ${jobTitle || 'a position'}${company ? ' at ' + company : ''}. Awaiting your approval.`,
+          time: new Date().toISOString(),
+          read: false,
+          icon: 'briefcase',
+        };
+        if (adminUsers && adminUsers.length) {
+          adminUsers.forEach((u: any) => pushNotification(u.id, adminPayload));
+        } else {
+          broadcastNotification(adminPayload);
+        }
+      } catch (notifyErr) {
+        logger.warn('Failed to notify admins of new application', { error: notifyErr });
+      }
     } catch (dbErr) {
       logger.warn('Could not insert application record', { error: dbErr });
     }
@@ -225,8 +235,10 @@ router.get('/', async (_req: Request, res: Response) => {
     const applications = await db('applications as a')
       .leftJoin('jobs as j', 'a.job_id', 'j.id')
       .leftJoin('resume_scores as rs', 'rs.application_id', 'a.id')
+      .leftJoin('users as approver', db.raw('a.last_approval_by::text = approver.id::text'))
       .select(
         'a.*',
+        'approver.name as last_approval_by_name',
         'j.title as job_title',
         'j.company as job_company',
         'j.department',
@@ -243,6 +255,33 @@ router.get('/', async (_req: Request, res: Response) => {
   }
 });
 
+// ── GET /api/applications/:id/approvals — application approval history ─────────
+router.get('/:id/approvals', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const approvals = await db('application_approvals as aa')
+      .leftJoin('users as approver', db.raw('aa.approver_id::text = approver.id::text'))
+      .select(
+        'aa.id',
+        'aa.application_id',
+        'aa.approver_id',
+        'approver.name as approver_name',
+        'aa.flow',
+        'aa.status',
+        'aa.notes',
+        'aa.meta',
+        'aa.created_at'
+      )
+      .where('aa.application_id', id)
+      .orderBy('aa.created_at', 'desc');
+
+    return res.json({ success: true, data: approvals });
+  } catch (error) {
+    logger.error('Failed to fetch approval history', { error });
+    return res.status(500).json({ success: false, error: { message: 'Failed to load approval history' } });
+  }
+});
+
 // ── GET /api/applications/:id — single application with resume links ──────────
 router.get('/:id', async (req: Request, res: Response) => {
   try {
@@ -250,8 +289,10 @@ router.get('/:id', async (req: Request, res: Response) => {
     const application = await db('applications as a')
       .leftJoin('jobs as j', 'a.job_id', 'j.id')
       .leftJoin('resume_scores as rs', 'rs.application_id', 'a.id')
+      .leftJoin('users as approver', db.raw('a.last_approval_by::text = approver.id::text'))
       .select(
         'a.*',
+        'approver.name as last_approval_by_name',
         'j.title as job_title',
         'j.company as job_company',
         'j.department',
@@ -278,8 +319,8 @@ router.patch('/:id/status', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { status, flow } = req.body as { status?: string; flow?: string };
-    const allowedStatuses = ['applied', 'review', 'shortlisted', 'interview', 'offer', 'hired', 'rejected'];
-    const allowedFlows = ['hr', 'candidate'];
+    const allowedStatuses = ['pending_admin', 'applied', 'review', 'shortlisted', 'interview', 'offer', 'hired', 'rejected'];
+    const allowedFlows = ['hr', 'candidate', 'admin'];
 
     if (!status || !allowedStatuses.includes(status)) {
       return res.status(400).json({ success: false, error: { message: 'Invalid status value' } });
@@ -294,7 +335,7 @@ router.patch('/:id/status', async (req: Request, res: Response) => {
     }
 
     // Try to decode approver id from the Authorization header (if present)
-    let approverId: number | null = null;
+    let approverId: string | null = null;
     const authHeader = req.headers.authorization as string | undefined;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       try {
@@ -330,7 +371,24 @@ router.patch('/:id/status', async (req: Request, res: Response) => {
 
     // Notify interested parties
     try {
-      if (flow === 'hr' || !flow) {
+      if (flow === 'admin') {
+        // Admin approved — notify all HR managers
+        const hrUsers = await db('users').where({ role: 'HR_Manager' }).select('id');
+        const hrPayload = {
+          id: `app-admin-approved-${id}-${Date.now()}`,
+          type: 'application',
+          title: 'New Application Ready for Review',
+          message: `An application has been approved by Admin and is ready for HR review.`,
+          time: new Date().toISOString(),
+          read: false,
+          icon: 'check',
+        };
+        if (hrUsers && hrUsers.length) {
+          hrUsers.forEach((u: any) => pushNotification(u.id, hrPayload));
+        } else {
+          broadcastNotification(hrPayload);
+        }
+      } else if (flow === 'hr' || !flow) {
         // Notify HR users individually instead of broadcasting to everyone
         try {
           const hrUsers = await db('users').where({ role: 'HR_Manager' }).select('id');

@@ -6,6 +6,7 @@ import {
   Loader2, AlertCircle, Download, Clock
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import api from '../../lib/api'
 import { format } from 'date-fns'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -13,38 +14,44 @@ type Stage = 'applied' | 'review' | 'shortlisted' | 'interview' | 'offer' | 'hir
 
 interface Applicant {
   id: number
+  applicationId: number
+  candidateProfileId?: number
   name: string
   email: string
   location: string
   experience: string
-  cgpa: number
+  cgpa?: number
   fitScore: number
   appliedDate: string
   stage: Stage
   shortlisted: boolean
   skills: { name: string; level: string }[]
+  aiSummary?: string
+  decision?: string
+  resumeViewLink?: string
+  resumeDownloadLink?: string
 }
 
-// ── Mock data generator ───────────────────────────────────────────────────────
-const MOCK_APPLICANTS: Record<number, Applicant[]> = {
-  1: [
-    { id: 101, name: 'Sarah Johnson', email: 'sarah.j@email.com', location: 'San Francisco, CA', experience: '6 years', cgpa: 9.1, fitScore: 92, appliedDate: '2024-03-12', stage: 'interview', shortlisted: true, skills: [{ name: 'React', level: 'L5' }, { name: 'TypeScript', level: 'L4' }] },
-    { id: 102, name: 'Alex Chen', email: 'alex.c@email.com', location: 'Remote', experience: '5 years', cgpa: 8.7, fitScore: 88, appliedDate: '2024-03-13', stage: 'shortlisted', shortlisted: true, skills: [{ name: 'React', level: 'L4' }, { name: 'Node.js', level: 'L3' }] },
-    { id: 103, name: 'Maria Garcia', email: 'maria.g@email.com', location: 'Austin, TX', experience: '4 years', cgpa: 8.2, fitScore: 81, appliedDate: '2024-03-14', stage: 'review', shortlisted: false, skills: [{ name: 'TypeScript', level: 'L4' }, { name: 'Vue', level: 'L3' }] },
-    { id: 104, name: 'James Park', email: 'james.p@email.com', location: 'Seattle, WA', experience: '7 years', cgpa: 9.3, fitScore: 95, appliedDate: '2024-03-11', stage: 'offer', shortlisted: true, skills: [{ name: 'React', level: 'L5' }, { name: 'AWS', level: 'L4' }] },
-    { id: 105, name: 'Priya Sharma', email: 'priya.s@email.com', location: 'New York, NY', experience: '3 years', cgpa: 7.9, fitScore: 74, appliedDate: '2024-03-15', stage: 'applied', shortlisted: false, skills: [{ name: 'React', level: 'L3' }, { name: 'CSS', level: 'L4' }] },
-  ],
-  2: [
-    { id: 201, name: 'Michael Brown', email: 'michael.b@email.com', location: 'New York, NY', experience: '8 years', cgpa: 8.3, fitScore: 87, appliedDate: '2024-03-10', stage: 'shortlisted', shortlisted: true, skills: [{ name: 'Product Strategy', level: 'L5' }, { name: 'Agile', level: 'L4' }] },
-    { id: 202, name: 'Lisa Wang', email: 'lisa.w@email.com', location: 'Chicago, IL', experience: '6 years', cgpa: 8.8, fitScore: 83, appliedDate: '2024-03-11', stage: 'review', shortlisted: false, skills: [{ name: 'Agile', level: 'L4' }, { name: 'Analytics', level: 'L3' }] },
-  ],
-  3: [
-    { id: 301, name: 'Emily Davis', email: 'emily.d@email.com', location: 'Austin, TX', experience: '4 years', cgpa: 7.8, fitScore: 79, appliedDate: '2024-03-09', stage: 'review', shortlisted: false, skills: [{ name: 'Figma', level: 'L4' }, { name: 'User Research', level: 'L3' }] },
-    { id: 302, name: 'Omar Hassan', email: 'omar.h@email.com', location: 'Remote', experience: '5 years', cgpa: 8.5, fitScore: 85, appliedDate: '2024-03-10', stage: 'interview', shortlisted: true, skills: [{ name: 'Figma', level: 'L5' }, { name: 'Prototyping', level: 'L4' }] },
-  ],
-  4: [
-    { id: 401, name: 'David Wilson', email: 'david.w@email.com', location: 'Seattle, WA', experience: '5 years', cgpa: 8.9, fitScore: 84, appliedDate: '2024-02-22', stage: 'interview', shortlisted: false, skills: [{ name: 'Python', level: 'L4' }, { name: 'Django', level: 'L4' }] },
-  ],
+function parseCandidateSkills(raw: unknown): { name: string; level: string }[] {
+  if (!raw) return []
+  if (Array.isArray(raw)) {
+    return raw.map((item) => {
+      if (typeof item === 'string') return { name: item, level: 'L3' }
+      if (typeof item === 'object' && item !== null) {
+        return {
+          name: String((item as Record<string, unknown>).name || ''),
+          level: String((item as Record<string, unknown>).level || 'L3'),
+        }
+      }
+      return { name: String(item), level: 'L3' }
+    })
+  }
+  try {
+    const parsed = JSON.parse(String(raw))
+    return parseCandidateSkills(parsed)
+  } catch {
+    return []
+  }
 }
 
 const STAGE_STYLES: Record<Stage, { bg: string; color: string; label: string }> = {
@@ -115,8 +122,8 @@ export default function JobApplicants() {
   const location = useLocation()
   const navigate = useNavigate()
 
-  const jobTitle = (location.state as { jobTitle?: string })?.jobTitle ?? 'Job Position'
-  const jobDept  = (location.state as { jobDept?: string })?.jobDept ?? ''
+  const [jobTitle, setJobTitle] = useState((location.state as { jobTitle?: string })?.jobTitle ?? 'Job Position')
+  const [jobDept, setJobDept] = useState((location.state as { jobDept?: string })?.jobDept ?? '')
 
   const [applicants, setApplicants] = useState<Applicant[]>([])
   const [loading, setLoading] = useState(true)
@@ -132,10 +139,65 @@ export default function JobApplicants() {
       setLoading(true)
       setError(null)
       try {
-        await sleep(1000) // simulate GET /api/jobs/:id/applicants
-        const id = Number(jobId)
-        const data = MOCK_APPLICANTS[id] ?? []
-        if (!cancelled) setApplicants(data)
+        if ((!jobTitle || jobTitle === 'Job Position') && jobId) {
+          try {
+            const jobRes = await api.get(`/jobs/${jobId}`)
+            const jobData = jobRes.data?.data
+            if (!cancelled && jobData) {
+              if (jobData.title) setJobTitle(jobData.title)
+              if (jobData.department) setJobDept(jobData.department)
+            }
+          } catch {
+            // ignore job metadata failures
+          }
+        }
+
+        const res = await api.get(`/jobs/${jobId}/applicants`)
+        const data = res.data?.data || []
+        const parsed = data.map((item: Record<string, unknown>, index: number) => {
+          const rawSkills = item.skills
+          let skills: { name: string; level: string }[] = []
+          if (typeof rawSkills === 'string') {
+            try {
+              skills = JSON.parse(rawSkills)
+            } catch {
+              skills = []
+            }
+          } else if (Array.isArray(rawSkills)) {
+            skills = rawSkills.map((skill: any) => typeof skill === 'string'
+              ? { name: skill, level: 'L3' }
+              : { name: String(skill?.name || ''), level: String(skill?.level || 'L3') })
+          }
+
+          const decision = String(item.decision || '')
+          const stage: Stage = decision === 'Shortlist' ? 'shortlisted'
+            : decision === 'Reject' ? 'rejected'
+            : String(item.status) === 'interview' ? 'interview'
+            : String(item.status) === 'offer' ? 'offer'
+            : String(item.status) === 'hired' ? 'hired'
+            : 'review'
+
+          return {
+            id: Number(item.application_id || item.id || index + 1),
+            applicationId: Number(item.application_id || item.id || index + 1),
+            candidateProfileId: item.candidate_profile_id ? Number(item.candidate_profile_id) : undefined,
+            name: String(item.candidate_name || item.candidate_email || 'Applicant'),
+            email: String(item.candidate_email || ''),
+            location: String(item.candidate_email || 'Remote').split('@').pop() || 'Remote',
+            experience: String(item.experience || 'N/A'),
+            cgpa: undefined,
+            fitScore: Number(item.fit_score || 0),
+            appliedDate: String(item.created_at || new Date().toISOString()),
+            stage,
+            shortlisted: decision === 'Shortlist' || stage === 'shortlisted',
+            skills,
+            aiSummary: String(item.ai_summary || ''),
+            decision: decision || undefined,
+            resumeViewLink: String(item.resume_drive_view_link || ''),
+            resumeDownloadLink: String(item.resume_drive_download_link || ''),
+          }
+        })
+        if (!cancelled) setApplicants(parsed)
       } catch {
         if (!cancelled) setError('Failed to load applicants. Please try again.')
       } finally {
@@ -162,7 +224,7 @@ export default function JobApplicants() {
   const exportCSV = useCallback(() => {
     const headers = ['Name', 'Email', 'Location', 'Experience', 'CGPA', 'Fit Score', 'Stage', 'Shortlisted', 'Applied Date', 'Skills']
     const rows = filtered.map(a => [
-      a.name, a.email, a.location, a.experience, a.cgpa.toFixed(1),
+      a.name, a.email, a.location, a.experience, a.cgpa != null ? a.cgpa.toFixed(1) : 'N/A',
       `${a.fitScore}%`, STAGE_STYLES[a.stage].label, a.shortlisted ? 'Yes' : 'No',
       a.appliedDate, a.skills.map(s => `${s.name}(${s.level})`).join('; '),
     ])
@@ -326,7 +388,9 @@ export default function JobApplicants() {
                     <div className="flex flex-wrap gap-3 text-xs text-gray-500 mb-2">
                       <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{applicant.location}</span>
                       <span className="flex items-center gap-1"><Briefcase className="w-3 h-3" />{applicant.experience}</span>
-                      <span className="flex items-center gap-1"><Award className="w-3 h-3" />CGPA {applicant.cgpa.toFixed(1)}</span>
+                      {applicant.cgpa != null && (
+                        <span className="flex items-center gap-1"><Award className="w-3 h-3" />CGPA {applicant.cgpa.toFixed(1)}</span>
+                      )}
                       <span className="flex items-center gap-1"><Clock className="w-3 h-3" />Applied {format(new Date(applicant.appliedDate), 'MMM d, yyyy')}</span>
                     </div>
 

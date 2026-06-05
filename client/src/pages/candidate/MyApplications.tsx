@@ -9,7 +9,7 @@ import toast from 'react-hot-toast'
 import api from '../../lib/api'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-type AppStatus = 'sent' | 'review' | 'interview' | 'offer' | 'rejected' | 'hired' | 'applied'
+type AppStatus = 'sent' | 'review' | 'interview' | 'offer' | 'rejected' | 'hired' | 'applied' | 'pending_admin'
 
 interface Application {
   id: string

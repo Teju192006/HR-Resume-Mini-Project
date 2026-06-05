@@ -58,6 +58,59 @@ function callOpenAI(messages: { role: string; content: string }[], maxTokens = 6
   });
 }
 
+// ── POST /api/chat/generate-cover-letter ─────────────────────────────────────
+router.post('/generate-cover-letter', async (req: Request, res: Response) => {
+  const userId = getUserId(req);
+  if (!userId) return res.status(401).json({ success: false, error: { message: 'Unauthorized' } });
+
+  const apiKey = config.ai.openaiApiKey;
+  if (!apiKey || apiKey === 'your_openai_api_key') {
+    return res.status(503).json({ success: false, error: { message: 'OpenAI API key not configured. Please set OPENAI_API_KEY in .env' } });
+  }
+
+  const { jobTitle, companyName, jobDescription, yourName } = req.body;
+  if (!jobTitle && !companyName) {
+    return res.status(400).json({ success: false, error: { message: 'Job title or company name is required' } });
+  }
+
+  try {
+    const descSection = jobDescription?.trim()
+      ? `\n\nJob Description:\n${jobDescription.trim().slice(0, 1500)}`
+      : '';
+
+    const prompt = `Write a professional cover letter for the following job application.
+
+Applicant Name: ${yourName || 'the applicant'}
+Job Title: ${jobTitle || 'the position'}
+Company: ${companyName || 'the company'}${descSection}
+
+Requirements:
+- Write ONLY the body paragraphs (no greeting, no closing signature)
+- 3 to 4 paragraphs
+- First paragraph: express strong interest and briefly mention relevant background
+- Second paragraph: highlight 2-3 specific skills or achievements relevant to the role
+- Third paragraph: explain why this company/role is a great fit
+- Final paragraph: call to action and thank you
+- Professional, confident, and genuine tone
+- Do NOT use placeholder text like [Your Name] or [Company]
+- Keep it under 300 words`;
+
+    const body = await callOpenAI([
+      {
+        role: 'system',
+        content: 'You are an expert career coach and professional cover letter writer. Write compelling, tailored cover letters that get candidates noticed.',
+      },
+      { role: 'user', content: prompt },
+    ], 600);
+
+    logger.info(`Cover letter generated for user ${userId}: ${jobTitle} at ${companyName}`);
+    return res.json({ success: true, data: { body: body.trim() } });
+  } catch (error: any) {
+    logger.error('Cover letter generation failed', { error: error?.message || error });
+    return res.status(500).json({ success: false, error: { message: error?.message || 'Failed to generate cover letter. Please try again.' } });
+  }
+});
+
 // ── POST /api/chat/generate-quiz ──────────────────────────────────────────────
 // Generates all 20 questions for a topic upfront
 router.post('/generate-quiz', async (req: Request, res: Response) => {

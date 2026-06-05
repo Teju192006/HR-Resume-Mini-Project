@@ -1,10 +1,11 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import {
   Search, Filter, Tag, Mail, Star, UserPlus, MapPin, Briefcase,
   ChevronDown, X, Plus, Phone, Linkedin, MessageSquare, Send,
   Calendar, CheckCircle, Circle, Building2, Award, Trash2, GripVertical,
   ChevronUp, Edit2, Clock
 } from 'lucide-react'
+import api from '../../lib/api'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type Skill = { name: string; level: string }
@@ -71,40 +72,9 @@ const INTERVIEW_ROUND_TYPES = [
   'Panel Interview', 'Case Study', 'Final Round', 'Reference Check',
 ]
 
-const MOCK_JOBS = [
-  { id: 'j1', title: 'Senior Full Stack Engineer', dept: 'Engineering' },
-  { id: 'j2', title: 'Data Scientist', dept: 'Analytics' },
-  { id: 'j3', title: 'DevOps Lead', dept: 'Infrastructure' },
-  { id: 'j4', title: 'UX Designer', dept: 'Product' },
-  { id: 'j5', title: 'Mobile Developer', dept: 'Engineering' },
-]
-
 const DEFAULT_ROUNDS: InterviewRound[] = [
   { id: '1', name: 'HR Screening', type: 'HR Screening', notes: '', durationMin: 30 },
   { id: '2', name: 'Technical Interview', type: 'Technical Interview', notes: '', durationMin: 60 },
-]
-
-const INITIAL: Candidate[] = [
-  { id: 1, name: 'Alex Thompson', title: 'Full Stack Developer', location: 'San Francisco, CA',
-    experience: '7 years', cgpa: 9.1, email: 'alex@email.com', phone: '+1 415-555-0101', linkedin: 'linkedin.com/in/alexthompson',
-    skills: [{ name: 'React', level: 'L5' }, { name: 'Node.js', level: 'L4' }, { name: 'AWS', level: 'L3' }],
-    tags: ['Top Talent', 'Available'], lastContact: '2024-02-15', source: 'LinkedIn', starred: true, availability: 'Immediately', corpLevel: 'Senior' },
-  { id: 2, name: 'Priya Patel', title: 'Data Scientist', location: 'New York, NY',
-    experience: '5 years', cgpa: 8.4, email: 'priya@email.com', phone: '+1 212-555-0202',
-    skills: [{ name: 'Python', level: 'L5' }, { name: 'TensorFlow', level: 'L4' }, { name: 'SQL', level: 'L3' }],
-    tags: ['High Potential'], lastContact: '2024-02-20', source: 'Referral', starred: true, availability: '1 month', corpLevel: 'Mid-Level' },
-  { id: 3, name: 'Carlos Rivera', title: 'DevOps Engineer', location: 'Remote',
-    experience: '6 years', cgpa: 8.8, email: 'carlos@email.com', phone: '+1 312-555-0303', linkedin: 'linkedin.com/in/carlosrivera',
-    skills: [{ name: 'Kubernetes', level: 'L5' }, { name: 'Docker', level: 'L5' }, { name: 'Terraform', level: 'L4' }],
-    tags: ['Available', 'Senior'], lastContact: '2024-03-01', source: 'Job Board', starred: false, availability: '2 weeks', corpLevel: 'Lead' },
-  { id: 4, name: 'Mei Lin', title: 'UX Researcher', location: 'Austin, TX',
-    experience: '4 years', cgpa: 7.6, email: 'mei@email.com',
-    skills: [{ name: 'Figma', level: 'L4' }, { name: 'SQL', level: 'L2' }],
-    tags: ['Passive Candidate'], lastContact: '2024-01-28', source: 'GitHub', starred: false, availability: '3 months', corpLevel: 'Mid-Level' },
-  { id: 5, name: 'Omar Hassan', title: 'Mobile Developer', location: 'Chicago, IL',
-    experience: '5 years', cgpa: 9.3, email: 'omar@email.com', phone: '+1 773-555-0505', linkedin: 'linkedin.com/in/omarhassan',
-    skills: [{ name: 'TypeScript', level: 'L4' }, { name: 'iOS', level: 'L4' }, { name: 'Android', level: 'L3' }],
-    tags: ['Top Talent', 'Senior'], lastContact: '2024-03-05', source: 'LinkedIn', starred: true, availability: '1 month', corpLevel: 'Senior' },
 ]
 
 const emptyForm = () => ({
@@ -228,10 +198,11 @@ function ContactModal({ candidate, onClose }: { candidate: Candidate; onClose: (
 }
 
 // ── Invite to Apply Modal ─────────────────────────────────────────────────────
-function InviteModal({ candidate, onClose, onSave }: {
+function InviteModal({ candidate, onClose, onSave, jobs }: {
   candidate: Candidate
   onClose: () => void
   onSave: (candidateId: number, jobId: string, rounds: InterviewRound[], corpLevel: CorpLevel | '') => void
+  jobs: { id: string; title: string; dept: string }[]
 }) {
   const [selectedJob, setSelectedJob] = useState('')
   const [rounds, setRounds] = useState<InterviewRound[]>(DEFAULT_ROUNDS.map(r => ({ ...r })))
@@ -262,7 +233,7 @@ function InviteModal({ candidate, onClose, onSave }: {
     if (!selectedJob) return
     onSave(candidate.id, selectedJob, rounds, corpLevel)
     // Compose invite email
-    const job = MOCK_JOBS.find(j => j.id === selectedJob)
+    const job = jobs.find(j => j.id === selectedJob)
     const roundList = rounds.map((r, i) => `Round ${i + 1}: ${r.name} (${r.durationMin} min)`).join('\n')
     const body = `Hi ${candidate.name},\n\nWe'd like to invite you to apply for the ${job?.title} position.\n\nInterview Process:\n${roundList}\n\n${customMsg}`
     window.location.href = `mailto:${candidate.email}?subject=Interview Invitation – ${job?.title}&body=${encodeURIComponent(body)}`
@@ -297,7 +268,7 @@ function InviteModal({ candidate, onClose, onSave }: {
               className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400"
             >
               <option value="">— Choose a position —</option>
-              {MOCK_JOBS.map(j => (
+              {jobs.map(j => (
                 <option key={j.id} value={j.id}>{j.title} · {j.dept}</option>
               ))}
             </select>
@@ -735,7 +706,9 @@ const CGPA_BANDS = [
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function TalentPool() {
-  const [candidates, setCandidates] = useState<Candidate[]>(INITIAL)
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [loadingCandidates, setLoadingCandidates] = useState(true)
+  const [jobs, setJobs] = useState<{ id: string; title: string; dept: string }[]>([])
   const [search, setSearch] = useState('')
   const [filterSkill, setFilterSkill] = useState('')       // technology for proficiency filter
   const [filterProficiency, setFilterProficiency] = useState('')  // L1-L5
@@ -748,6 +721,47 @@ export default function TalentPool() {
   const [showAdd, setShowAdd] = useState(false)
 
   const hasActiveFilters = !!(filterSkill || filterProficiency || filterTag || filterCorpLevel || filterCgpa)
+
+  // Fetch candidates from API
+  useEffect(() => {
+    api.get('/candidates').then(res => {
+      const data = res.data.data || []
+      const mapped = data.map((c: any, i: number) => {
+        let skills: Skill[] = []
+        try {
+          const raw = c.skills || c.contact_info?.skills || []
+          skills = Array.isArray(raw) ? raw.map((s: any) => typeof s === 'string' ? { name: s, level: 'L3' } : s) : []
+        } catch {}
+        return {
+          id: Number(c.id || i + 1),
+          name: c.name || c.contact_info?.name || 'Unknown',
+          title: c.current_title || 'Candidate',
+          location: c.contact_info?.location || 'Remote',
+          experience: c.years_experience ? `${c.years_experience} years` : 'N/A',
+          cgpa: 0,
+          email: c.email || c.contact_info?.email || '',
+          phone: c.phone || c.contact_info?.phone || '',
+          linkedin: c.contact_info?.linkedIn || '',
+          skills,
+          tags: Array.isArray(c.tags) ? c.tags : [],
+          lastContact: c.updated_at || new Date().toISOString(),
+          source: 'Database',
+          starred: false,
+          availability: 'Available',
+          corpLevel: undefined,
+        }
+      })
+      setCandidates(mapped)
+    }).catch(() => {}).finally(() => setLoadingCandidates(false))
+  }, [])
+
+  // Fetch jobs for InviteModal
+  useEffect(() => {
+    api.get('/jobs').then(res => {
+      const data = res.data.data || []
+      setJobs(data.map((j: any) => ({ id: String(j.id), title: j.title, dept: j.department || '' })))
+    }).catch(() => {})
+  }, [])
 
   const clearAll = () => {
     setFilterSkill(''); setFilterProficiency(''); setFilterTag('')
@@ -816,7 +830,13 @@ export default function TalentPool() {
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Talent Pool</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-gray-900">Talent Pool</h1>
+              {loadingCandidates
+                ? <span className="text-xs px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full animate-pulse">Loading...</span>
+                : <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded-full">Live</span>
+              }
+            </div>
             <p className="text-sm text-gray-500 mt-0.5">{candidates.length} candidates · {filtered.length} shown</p>
           </div>
           <button onClick={() => setShowAdd(true)}
@@ -992,7 +1012,26 @@ export default function TalentPool() {
         </div>
 
         {/* Grid */}
-        {filtered.length === 0 ? (
+        {loadingCandidates ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {[...Array(6)].map((_, i) => (
+              <div key={i} className="bg-white rounded-2xl border border-gray-100 p-5 animate-pulse">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="w-11 h-11 bg-gray-200 rounded-full flex-shrink-0" />
+                  <div className="space-y-1.5 flex-1">
+                    <div className="h-4 bg-gray-200 rounded w-32" />
+                    <div className="h-3 bg-gray-200 rounded w-24" />
+                  </div>
+                </div>
+                <div className="flex gap-2 mb-3">
+                  <div className="h-5 bg-gray-200 rounded-full w-16" />
+                  <div className="h-5 bg-gray-200 rounded-full w-20" />
+                </div>
+                <div className="h-8 bg-gray-200 rounded-xl" />
+              </div>
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="text-center py-16 text-gray-400">
             <Search className="w-10 h-10 mx-auto mb-3 opacity-30" />
             <p className="text-sm">No candidates match your filters</p>
@@ -1025,6 +1064,7 @@ export default function TalentPool() {
           candidate={inviteTarget}
           onClose={() => setInviteTarget(null)}
           onSave={(id, jobId, rounds, level) => { handleInviteSave(id, jobId, rounds, level); setInviteTarget(null) }}
+          jobs={jobs}
         />
       )}
       {showAdd && <AddCandidateModal onClose={() => setShowAdd(false)} onAdd={c => setCandidates(cs => [c, ...cs])} />}

@@ -16,6 +16,7 @@ import blogRoutes from './blog';
 import notificationRoutes from './notifications';
 import chatRoutes from './chat';
 import profileRoutes from './profile';
+import fraudRoutes from './fraud';
 
 const router = Router();
 
@@ -55,5 +56,8 @@ router.use('/chat', chatRoutes);
 
 // User Profile
 router.use('/profile', profileRoutes);
+
+// Fraud Detection
+router.use('/fraud', fraudRoutes);
 
 export default router;

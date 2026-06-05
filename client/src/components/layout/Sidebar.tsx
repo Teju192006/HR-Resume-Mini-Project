@@ -12,6 +12,7 @@ import {
   Settings,
   BookOpen,
   UserCircle,
+  ShieldAlert,
 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
@@ -36,6 +37,7 @@ export default function Sidebar() {
     { name: 'Job Postings', href: '/hr/jobs', icon: Briefcase },
     { name: 'Talent Pool', href: '/hr/talent-pool', icon: Users },
     { name: 'Analytics', href: '/hr/analytics', icon: BarChart3 },
+    { name: 'Doc Requirements', href: '/hr/doc-requirements', icon: ShieldAlert },
     { name: 'Company Profile', href: '/hr/company', icon: Building2 },
   ]
 
@@ -43,6 +45,7 @@ export default function Sidebar() {
     { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
     { name: 'Approvals', href: '/admin/approvals', icon: FileText },
     { name: 'User Management', href: '/admin/users', icon: Users },
+    { name: 'Fraud Detection', href: '/admin/fraud', icon: ShieldAlert },
     { name: 'System Settings', href: '/admin/settings', icon: Settings },
   ]
 

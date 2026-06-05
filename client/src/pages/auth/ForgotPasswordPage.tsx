@@ -1,24 +1,36 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowLeft, Loader2, Mail } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowLeft, Loader2, Mail, ExternalLink } from 'lucide-react'
 import api from '../../lib/api'
 import toast from 'react-hot-toast'
 
 export default function ForgotPasswordPage() {
+  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [emailSent, setEmailSent] = useState(false)
+  const [devResetUrl, setDevResetUrl] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!email.trim()) return
     setIsLoading(true)
-    
+
     try {
-      await api.post('/auth/forgot-password', { email })
-      setEmailSent(true)
-      toast.success('Password reset link sent to your email')
-    } catch (error) {
-      console.error('Forgot password error:', error)
+      const res = await api.post('/auth/forgot-password', { email })
+      const data = res.data?.data
+
+      // Dev mode — backend returns the reset URL directly
+      if (data?.devResetUrl) {
+        setDevResetUrl(data.devResetUrl)
+        setEmailSent(true)
+        toast('SMTP not configured — use the link below to reset your password', { icon: '🔧', duration: 6000 })
+      } else {
+        setEmailSent(true)
+        toast.success('Password reset link sent to your email')
+      }
+    } catch {
+      toast.error('Something went wrong. Please try again.')
     } finally {
       setIsLoading(false)
     }
@@ -31,13 +43,34 @@ export default function ForgotPasswordPage() {
           <Mail className="w-8 h-8 text-green-600" />
         </div>
         <h2 className="text-2xl font-bold text-gray-900 mb-2">Check Your Email</h2>
-        <p className="text-gray-600 mb-6">
-          We've sent a password reset link to <strong>{email}</strong>
-        </p>
-        <Link to="/login" className="btn-primary inline-flex items-center">
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to Login
-        </Link>
+
+        {devResetUrl ? (
+          <div className="space-y-4">
+            <p className="text-gray-600">
+              SMTP is not configured. Click the link below to reset your password directly:
+            </p>
+            <button
+              onClick={() => navigate(devResetUrl.replace(window.location.origin, ''))}
+              className="btn-primary inline-flex items-center gap-2 w-full justify-center"
+            >
+              <ExternalLink className="w-4 h-4" />
+              Reset Password Now
+            </button>
+            <p className="text-xs text-gray-400 break-all">{devResetUrl}</p>
+          </div>
+        ) : (
+          <p className="text-gray-600 mb-6">
+            We've sent a password reset link to <strong>{email}</strong>.
+            Check your inbox and spam folder.
+          </p>
+        )}
+
+        <div className="mt-6">
+          <Link to="/login" className="inline-flex items-center text-sm font-medium text-primary-600 hover:text-primary-500">
+            <ArrowLeft className="w-4 h-4 mr-1" />
+            Back to Login
+          </Link>
+        </div>
       </div>
     )
   }
@@ -70,13 +103,10 @@ export default function ForgotPasswordPage() {
         <button
           type="submit"
           disabled={isLoading}
-          className="btn-primary w-full"
+          className="btn-primary w-full flex items-center justify-center gap-2"
         >
           {isLoading ? (
-            <>
-              <Loader2 className="animate-spin h-5 w-5 mr-2" />
-              Sending...
-            </>
+            <><Loader2 className="animate-spin h-5 w-5" /> Sending...</>
           ) : (
             'Send Reset Link'
           )}

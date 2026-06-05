@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Camera, Save, Edit2, Globe, MapPin, Users, Briefcase, Mail, Phone, Linkedin, Twitter, Plus, X } from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../../lib/api'
 
 type Office = { city: string; country: string; type: string; employees: number }
 type TeamMember = { name: string; role: string; avatar: string }
@@ -52,7 +54,11 @@ export default function CompanyProfile() {
     { name: 'Alex Kumar', role: 'HR Coordinator', avatar: 'AK' },
   ])
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    try {
+      await api.patch('/profile', { companyName: draft.name, companyWebsite: draftContact.website })
+      toast.success('Company profile saved')
+    } catch {}
     setCompany({ ...draft })
     setContact({ ...draftContact })
     setIsEditing(false)
@@ -63,6 +69,28 @@ export default function CompanyProfile() {
     setDraftContact({ ...contact })
     setIsEditing(true)
   }
+
+  // Seed company data from API on mount
+  useEffect(() => {
+    api.get('/profile').then(res => {
+      const u = res.data.data?.user || res.data.data || {}
+      setCompany(prev => ({
+        ...prev,
+        name: u.companyName || u.company_name || prev.name,
+        location: u.address || prev.location,
+        email: u.email || prev.email,
+      }))
+      setContact(prev => ({
+        ...prev,
+        website: u.companyWebsite || u.company_website || prev.website,
+        email: u.email || prev.email,
+      }))
+    }).catch(() => {})
+    api.get('/analytics').then(res => {
+      const live = res.data.data?.live
+      if (live) setCompany(prev => ({ ...prev, openRoles: String(live.activeJobs || prev.openRoles) }))
+    }).catch(() => {})
+  }, [])
 
   const addBenefit = () => {
     if (newBenefit.trim()) {

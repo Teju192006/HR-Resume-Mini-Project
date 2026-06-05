@@ -2,9 +2,11 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import {
   Upload, FolderPlus, Search, Lock, Download, Trash2, Eye,
   File, Shield, Clock, X, Loader2, FolderOpen, AlertCircle,
+  ShieldCheck, ShieldAlert, ShieldOff, BadgeCheck,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../lib/api'
+import { motion, AnimatePresence } from 'framer-motion'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface VaultFolder {
@@ -22,6 +24,10 @@ interface VaultDocument {
   folder_id: string | null
   description: string | null
   uploaded_at: string
+  digilocker_verification_id?: string | null
+  digilocker_status?: 'verified' | 'pending_review' | 'failed' | null
+  digilocker_submitted_at?: string | null
+  digilocker_note?: string | null
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -42,6 +48,27 @@ function getFileIcon(type: string): string {
     case 'jpeg': return '🖼️'
     default: return '📄'
   }
+}
+
+// ── DigiLocker status badge ───────────────────────────────────────────────────
+function DigiLockerBadge({ status }: { status?: string | null }) {
+  if (!status) return null
+  if (status === 'verified') return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 rounded-full text-xs font-semibold">
+      <BadgeCheck className="w-3 h-3" /> DigiLocker Verified
+    </span>
+  )
+  if (status === 'pending_review') return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-100 text-yellow-700 rounded-full text-xs font-semibold">
+      <ShieldCheck className="w-3 h-3" /> Pending Review
+    </span>
+  )
+  if (status === 'failed') return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-semibold">
+      <ShieldOff className="w-3 h-3" /> Verification Failed
+    </span>
+  )
+  return null
 }
 
 // ── New Folder Modal ──────────────────────────────────────────────────────────
@@ -219,7 +246,7 @@ function UploadModal({
                 <p className="text-sm font-medium text-gray-700">
                   Drag & drop or click to select
                 </p>
-                <p className="text-xs text-gray-500">PDF, DOCX, DOC, TXT, PNG, JPG (max 5 MB)</p>
+                <p className="text-xs text-gray-500">PDF, DOCX, DOC, TXT, PNG, JPG (max 25 MB)</p>
               </div>
             )}
           </div>
@@ -291,6 +318,7 @@ export default function DocumentVault() {
   const [showNewFolder, setShowNewFolder] = useState(false)
   const [showUpload, setShowUpload] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [verifyingId, setVerifyingId] = useState<string | null>(null)
 
   // Fetch folders
   useEffect(() => {
@@ -322,6 +350,30 @@ export default function DocumentVault() {
       // handled by interceptor
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  const handleVerify = async (doc: VaultDocument) => {
+    if (doc.digilocker_status === 'verified') {
+      toast('This document is already verified.', { icon: '✅' }); return
+    }
+    if (doc.digilocker_status === 'pending_review') {
+      toast('Verification already submitted — pending admin review.', { icon: '⏳' }); return
+    }
+    setVerifyingId(doc.id)
+    try {
+      const res = await api.post(`/vault/documents/${doc.id}/verify`)
+      const { verificationId, status, note } = res.data.data
+      setDocuments(prev => prev.map(d =>
+        d.id === doc.id
+          ? { ...d, digilocker_verification_id: verificationId, digilocker_status: status, digilocker_note: note }
+          : d
+      ))
+      toast.success(`"${doc.file_name}" submitted for DigiLocker verification.\nRef: ${verificationId}`, { duration: 5000 })
+    } catch {
+      // handled by interceptor
+    } finally {
+      setVerifyingId(null)
     }
   }
 
@@ -542,9 +594,10 @@ export default function DocumentVault() {
 
                     {/* Document Info */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
                         <h3 className="font-semibold text-gray-900 truncate">{doc.file_name}</h3>
                         <Lock className="w-4 h-4 text-green-600 flex-shrink-0" aria-label="Secured" />
+                        <DigiLockerBadge status={doc.digilocker_status} />
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
                         <span className="flex items-center">
@@ -566,10 +619,45 @@ export default function DocumentVault() {
                           </span>
                         )}
                       </div>
+                      {doc.digilocker_note && doc.digilocker_status && (
+                        <p className="text-xs text-gray-400 mt-1 italic">{doc.digilocker_note}</p>
+                      )}
                     </div>
 
                     {/* Actions */}
-                    <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
+                      {/* DigiLocker Verify Button */}
+                      <button
+                        onClick={() => handleVerify(doc)}
+                        disabled={verifyingId === doc.id || doc.digilocker_status === 'verified'}
+                        title={
+                          doc.digilocker_status === 'verified' ? 'Already verified' :
+                          doc.digilocker_status === 'pending_review' ? 'Pending admin review' :
+                          'Verify via DigiLocker'
+                        }
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-60 ${
+                          doc.digilocker_status === 'verified'
+                            ? 'bg-green-100 text-green-700 cursor-default'
+                            : doc.digilocker_status === 'pending_review'
+                            ? 'bg-yellow-100 text-yellow-700 cursor-default'
+                            : 'bg-blue-600 hover:bg-blue-700 text-white'
+                        }`}
+                      >
+                        {verifyingId === doc.id
+                          ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          : doc.digilocker_status === 'verified'
+                          ? <BadgeCheck className="w-3.5 h-3.5" />
+                          : <ShieldAlert className="w-3.5 h-3.5" />
+                        }
+                        {verifyingId === doc.id
+                          ? 'Submitting...'
+                          : doc.digilocker_status === 'verified'
+                          ? 'Verified'
+                          : doc.digilocker_status === 'pending_review'
+                          ? 'Under Review'
+                          : 'Verify Document'
+                        }
+                      </button>
                       <a
                         href={doc.file_url}
                         target="_blank"

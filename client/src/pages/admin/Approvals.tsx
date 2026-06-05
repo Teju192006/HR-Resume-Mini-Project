@@ -3,7 +3,7 @@ import { CheckCircle, XCircle, ArrowRight, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../lib/api'
 
-type AppStatus = 'applied' | 'review' | 'shortlisted' | 'interview' | 'offer' | 'hired' | 'rejected'
+type AppStatus = 'pending_admin' | 'applied' | 'review' | 'shortlisted' | 'interview' | 'offer' | 'hired' | 'rejected'
 
 interface ApplicationItem {
   id: number
@@ -15,11 +15,26 @@ interface ApplicationItem {
   status: AppStatus
   created_at: string
   updated_at: string
+  last_approval_at?: string | null
+  last_approval_by_name?: string | null
   fit_score?: number
   decision?: string
 }
 
+interface ApprovalHistoryItem {
+  id: number
+  application_id: number
+  approver_id?: string | null
+  approver_name?: string | null
+  flow?: 'hr' | 'candidate' | null
+  status: AppStatus
+  notes?: string | null
+  meta?: Record<string, unknown> | null
+  created_at: string
+}
+
 const STATUS_LABELS: Record<AppStatus, string> = {
+  pending_admin: 'Pending Admin Approval',
   applied: 'Applied',
   review: 'Under Review',
   shortlisted: 'Shortlisted',
@@ -30,6 +45,7 @@ const STATUS_LABELS: Record<AppStatus, string> = {
 }
 
 const NEXT_STATUS: Partial<Record<AppStatus, AppStatus>> = {
+  pending_admin: 'applied',
   applied: 'review',
   review: 'shortlisted',
   shortlisted: 'interview',
@@ -38,6 +54,7 @@ const NEXT_STATUS: Partial<Record<AppStatus, AppStatus>> = {
 }
 
 const terminalStatuses: AppStatus[] = ['hired', 'rejected']
+const adminStages: AppStatus[] = ['pending_admin']
 const hrStages: AppStatus[] = ['applied', 'review', 'shortlisted', 'interview']
 const candidateStages: AppStatus[] = ['offer']
 
@@ -45,6 +62,9 @@ export default function Approvals() {
   const [applications, setApplications] = useState<ApplicationItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [expandedAppIds, setExpandedAppIds] = useState<number[]>([])
+  const [approvalHistory, setApprovalHistory] = useState<Record<number, ApprovalHistoryItem[]>>({})
+  const [historyLoading, setHistoryLoading] = useState<Record<number, boolean>>({})
 
   const fetchApplications = async () => {
     setLoading(true)
@@ -64,12 +84,101 @@ export default function Approvals() {
     fetchApplications()
   }, [])
 
-  const handleStatusUpdate = async (id: number, status: AppStatus, flow?: 'hr' | 'candidate') => {
+  const fetchApprovalHistory = async (id: number) => {
+    if (historyLoading[id]) {
+      return
+    }
+
+    setHistoryLoading((prev) => ({ ...prev, [id]: true }))
+    try {
+      const response = await api.get(`/applications/${id}/approvals`)
+      setApprovalHistory((prev) => ({ ...prev, [id]: response.data.data }))
+    } catch {
+      toast.error('Unable to load approval history. Please try again.')
+    } finally {
+      setHistoryLoading((prev) => ({ ...prev, [id]: false }))
+    }
+  }
+
+  const toggleApprovalHistory = async (id: number) => {
+    const isOpen = expandedAppIds.includes(id)
+    if (isOpen) {
+      setExpandedAppIds((prev) => prev.filter((activeId) => activeId !== id))
+      return
+    }
+
+    setExpandedAppIds((prev) => [...prev, id])
+    if (!approvalHistory[id]) {
+      await fetchApprovalHistory(id)
+    }
+  }
+
+  const renderApprovalHistoryPanel = (app: ApplicationItem) => {
+    const isOpen = expandedAppIds.includes(app.id)
+    const history = approvalHistory[app.id] || []
+
+    return (
+      <div className="mt-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-sm text-gray-500">
+            {app.last_approval_by_name ? (
+              <>
+                Last approved by <span className="font-semibold text-gray-900">{app.last_approval_by_name}</span> on{' '}
+                {new Date(app.last_approval_at ?? app.updated_at).toLocaleDateString()}
+              </>
+            ) : app.last_approval_at ? (
+              <>Last updated on {new Date(app.last_approval_at).toLocaleDateString()}</>
+            ) : (
+              <>No approval history available yet.</>
+            )}
+          </div>
+          <button
+            onClick={() => toggleApprovalHistory(app.id)}
+            className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            {isOpen ? 'Hide approval history' : 'View approval history'}
+          </button>
+        </div>
+
+        {isOpen && (
+          <div className="mt-4 rounded-3xl border border-gray-200 bg-slate-50 p-4 space-y-3">
+            {historyLoading[app.id] ? (
+              <p className="text-sm text-gray-500">Loading approval history...</p>
+            ) : history.length === 0 ? (
+              <p className="text-sm text-gray-500">No approval history found for this application.</p>
+            ) : (
+              history.map((entry) => (
+                <div key={entry.id} className="rounded-2xl border border-gray-100 bg-white p-4">
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900">{STATUS_LABELS[entry.status] || entry.status}</p>
+                      <p className="text-xs text-gray-500">
+                        {entry.flow ? `${entry.flow.toUpperCase()} approval` : 'Status update'} · {new Date(entry.created_at).toLocaleString()}
+                      </p>
+                    </div>
+                    <span className="text-xs font-medium text-gray-600">
+                      {entry.approver_name || 'System'}
+                    </span>
+                  </div>
+                  {entry.notes && <p className="mt-3 text-sm text-gray-600">{entry.notes}</p>}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const handleStatusUpdate = async (id: number, status: AppStatus, flow?: 'hr' | 'candidate' | 'admin') => {
     const msg = status === 'rejected' ? 'reject' : 'advance'
     const toastId = toast.loading(`Updating application status...`)
     try {
       await api.patch(`/applications/${id}/status`, { status, flow })
       setApplications((prev) => prev.map((app) => (app.id === id ? { ...app, status } : app)))
+      if (expandedAppIds.includes(id)) {
+        await fetchApprovalHistory(id)
+      }
       toast.success(`Application ${msg}ed successfully`, { id: toastId })
     } catch {
       toast.error(`Failed to ${msg} application`, { id: toastId })
@@ -79,6 +188,11 @@ export default function Approvals() {
   const actionableApps = useMemo(
     () => applications.filter((app) => !terminalStatuses.includes(app.status)),
     [applications]
+  )
+
+  const adminApps = useMemo(
+    () => actionableApps.filter((app) => adminStages.includes(app.status)),
+    [actionableApps]
   )
 
   const hrApps = useMemo(
@@ -121,16 +235,71 @@ export default function Approvals() {
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
             <div>
-              <p className="text-sm font-semibold text-gray-900">Pending Application Reviews</p>
-              <p className="text-xs text-gray-500">{actionableApps.length} applications need admin review</p>
+              <p className="text-sm font-semibold text-gray-900">Application Reviews</p>
+              <p className="text-xs text-gray-500">{actionableApps.length} applications need review</p>
             </div>
-            <span className="text-xs text-gray-500">Total applications: {applications.length}</span>
+            <span className="text-xs text-gray-500">Total: {applications.length}</span>
           </div>
 
           {applications.length === 0 ? (
             <div className="p-10 text-center text-gray-500">No applications available yet.</div>
           ) : (
             <div className="space-y-6 divide-y divide-gray-100">
+
+              {/* ── Admin Approval Section ── */}
+              <section className="p-5">
+                <div className="flex items-center justify-between gap-4 mb-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <div className="w-2.5 h-2.5 rounded-full bg-orange-500 animate-pulse" />
+                      <p className="text-lg font-semibold text-gray-900">Pending Admin Approval</p>
+                    </div>
+                    <p className="text-sm text-gray-500 mt-0.5">New applications submitted by candidates — approve to forward to HR.</p>
+                  </div>
+                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${adminApps.length > 0 ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-500'}`}>
+                    {adminApps.length} pending
+                  </span>
+                </div>
+                {adminApps.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-500">No applications pending admin approval.</div>
+                ) : (
+                  <div className="rounded-3xl border border-orange-100 bg-orange-50 divide-y divide-orange-100 overflow-hidden">
+                    {adminApps.map((app) => (
+                      <div key={app.id} className="p-5 sm:flex sm:items-center sm:justify-between gap-4">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div>
+                              <p className="text-base font-semibold text-gray-900">{app.candidate_name}</p>
+                              <p className="text-sm text-gray-500">{app.candidate_email} · {app.job_title || 'N/A'} {app.job_company ? `at ${app.job_company}` : ''}</p>
+                              <p className="text-xs text-gray-400 mt-0.5">Submitted {new Date(app.created_at).toLocaleString()}</p>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-full bg-orange-100 text-orange-700 text-xs font-semibold uppercase tracking-wide self-start">
+                              Awaiting Admin
+                            </span>
+                          </div>
+                          {renderApprovalHistoryPanel(app)}
+                        </div>
+                        <div className="mt-4 flex flex-col sm:mt-0 sm:flex-row sm:items-center sm:justify-end gap-2">
+                          <button
+                            onClick={() => handleStatusUpdate(app.id, 'applied', 'admin')}
+                            className="inline-flex items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700 transition-colors"
+                          >
+                            <CheckCircle className="w-4 h-4" /> Approve & Forward to HR
+                          </button>
+                          <button
+                            onClick={() => handleStatusUpdate(app.id, 'rejected', 'admin')}
+                            className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100 transition-colors"
+                          >
+                            <XCircle className="w-4 h-4" /> Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* ── HR Approval Section ── */}
               <section className="p-5">
                 <div className="flex items-center justify-between gap-4 mb-4">
                   <div>
@@ -161,6 +330,8 @@ export default function Approvals() {
                             {app.fit_score !== undefined && (
                               <div className="mt-3 text-sm text-gray-600">Fit score: {app.fit_score}% · Decision: {app.decision ?? 'Pending'}</div>
                             )}
+
+                            {renderApprovalHistoryPanel(app)}
                           </div>
 
                           <div className="mt-4 flex flex-col sm:mt-0 sm:flex-row sm:items-center sm:justify-end gap-2">
@@ -214,6 +385,8 @@ export default function Approvals() {
                           {app.fit_score !== undefined && (
                             <div className="mt-3 text-sm text-gray-600">Fit score: {app.fit_score}% · Decision: {app.decision ?? 'Pending'}</div>
                           )}
+
+                          {renderApprovalHistoryPanel(app)}
                         </div>
 
                         <div className="mt-4 flex flex-col sm:mt-0 sm:flex-row sm:items-center sm:justify-end gap-2">

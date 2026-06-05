@@ -71,6 +71,7 @@ export default function CoverLetterBuilder() {
   const [selectedTemplate, setSelectedTemplate] = useState(1)
   const [jobTitle, setJobTitle] = useState('')
   const [companyName, setCompanyName] = useState('')
+  const [jobDescription, setJobDescription] = useState('')
   const [greeting, setGreeting] = useState('Dear Hiring Manager,')
   const [body, setBody] = useState('')
   const [closing, setClosing] = useState('Sincerely,')
@@ -91,14 +92,26 @@ export default function CoverLetterBuilder() {
     [greeting, body, closing, yourName, jobTitle, companyName, selectedTemplate]
   )
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     if (!jobTitle && !companyName) { toast.error('Enter a job title or company name first'); return }
     setGenerating(true)
-    setTimeout(() => {
-      setBody(`I am writing to express my strong interest in the ${jobTitle || 'open position'} at ${companyName || 'your company'}. With my background in software development and a proven track record of delivering high-quality solutions, I am confident I would be a valuable addition to your team.\n\nThroughout my career I have developed expertise in modern web technologies and successfully led projects from conception to deployment. My passion for creating efficient, scalable applications aligns with your company's mission and values.\n\nI am particularly drawn to ${companyName || 'your organisation'} because of your innovative approach and commitment to excellence. I am excited about the opportunity to contribute my skills while continuing to grow professionally.\n\nI would welcome the chance to discuss how my background and enthusiasm can contribute to your team's success. Thank you for considering my application.`)
+    try {
+      const res = await api.post('/chat/generate-cover-letter', {
+        jobTitle,
+        companyName,
+        jobDescription,
+        yourName,
+      })
+      const generated = res.data.data?.body
+      if (!generated) throw new Error('Empty response from AI')
+      setBody(generated)
+      toast.success('Cover letter generated with AI')
+    } catch (err: any) {
+      const msg = err?.response?.data?.error?.message || err?.message || 'Failed to generate cover letter'
+      toast.error(msg)
+    } finally {
       setGenerating(false)
-      toast.success('Cover letter generated')
-    }, 800)
+    }
   }
 
   const handleDownload = async () => {
@@ -133,7 +146,7 @@ export default function CoverLetterBuilder() {
       await api.post('/builder/documents', {
         type: 'cover_letter',
         title: jobTitle ? `Cover Letter " ${jobTitle}${companyName ? ' at ' + companyName : ''}` : 'My Cover Letter',
-        content: { jobTitle, companyName, greeting, body, closing, yourName, _templateId: selectedTemplate },
+        content: { jobTitle, companyName, jobDescription, greeting, body, closing, yourName, _templateId: selectedTemplate },
         template_id: null,
       })
       toast.success('Cover letter saved')
@@ -185,6 +198,22 @@ export default function CoverLetterBuilder() {
             <input type="text" className="input" placeholder="e.g., Senior Frontend Developer" value={jobTitle} onChange={e => setJobTitle(e.target.value)} /></div>
           <div><label className="block text-sm font-medium text-gray-700 mb-2">Company Name</label>
             <input type="text" className="input" placeholder="e.g., Tech Corp" value={companyName} onChange={e => setCompanyName(e.target.value)} /></div>
+        </div>
+        <div className="mt-4">
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Job Description <span className="text-gray-400 font-normal">(optional — helps AI generate a tailored letter)</span>
+          </label>
+          <textarea
+            className="input min-h-[120px] text-sm"
+            placeholder="Paste the job description here so the AI can tailor your cover letter to the specific role and requirements..."
+            value={jobDescription}
+            onChange={e => setJobDescription(e.target.value)}
+          />
+          {jobDescription.trim() && (
+            <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
+              ✓ Job description added — AI will use this to personalise your letter
+            </p>
+          )}
         </div>
       </div>
       <div className="card bg-gradient-to-r from-primary-50 to-purple-50 border-primary-200">

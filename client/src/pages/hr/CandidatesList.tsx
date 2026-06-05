@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { format, addDays } from 'date-fns'
+import api from '../../lib/api'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type SkillLevel = 'L1' | 'L2' | 'L3' | 'L4' | 'L5'
@@ -73,49 +74,6 @@ const INTERVIEWERS = [
   'Carol Smith – CTO',
   'David Park – Senior Engineer',
   'Eva Torres – Product Manager',
-]
-
-const MOCK_RESUME = {
-  summary: 'Experienced software engineer with a strong background in full-stack development, cloud infrastructure, and agile methodologies. Proven track record of delivering scalable solutions.',
-  experience: [
-    { company: 'TechCorp Inc.', role: 'Senior Developer', period: '2021 – Present', desc: 'Led a team of 5 engineers building microservices on AWS. Reduced deployment time by 40%.' },
-    { company: 'StartupXYZ', role: 'Full Stack Developer', period: '2019 – 2021', desc: 'Built React + Node.js applications serving 50k+ users. Implemented CI/CD pipelines.' },
-  ],
-  education: [{ institution: 'State University', degree: 'B.Tech Computer Science', year: '2019', cgpa: '9.1' }],
-  certifications: ['AWS Certified Solutions Architect', 'Google Cloud Professional'],
-}
-
-const INITIAL_CANDIDATES: Candidate[] = [
-  { id: 1, name: 'Sarah Johnson', email: 'sarah.j@email.com', phone: '+1 415-555-0101',
-    position: 'Senior Frontend Developer', location: 'San Francisco, CA', experience: '6 years',
-    fitScore: 92, resumeScore: 88, cgpa: 9.1, stage: 'interview', shortlisted: true,
-    skills: [{ name: 'React', level: 'L5' }, { name: 'TypeScript', level: 'L4' }, { name: 'Node.js', level: 'L3' }],
-    appliedDate: '2024-03-10' },
-  { id: 2, name: 'Michael Brown', email: 'michael.b@email.com', phone: '+1 212-555-0202',
-    position: 'Product Manager', location: 'New York, NY', experience: '8 years',
-    fitScore: 87, resumeScore: 85, cgpa: 8.3, stage: 'shortlisted', shortlisted: true,
-    skills: [{ name: 'Product Strategy', level: 'L5' }, { name: 'Agile', level: 'L4' }, { name: 'Analytics', level: 'L3' }],
-    appliedDate: '2024-03-09' },
-  { id: 3, name: 'Emily Davis', email: 'emily.d@email.com', phone: '+1 512-555-0303',
-    position: 'UX Designer', location: 'Austin, TX', experience: '4 years',
-    fitScore: 79, resumeScore: 76, cgpa: 7.8, stage: 'review', shortlisted: false,
-    skills: [{ name: 'Figma', level: 'L4' }, { name: 'Python', level: 'L2' }],
-    appliedDate: '2024-03-08' },
-  { id: 4, name: 'David Wilson', email: 'david.w@email.com', phone: '+1 206-555-0404',
-    position: 'Backend Developer', location: 'Seattle, WA', experience: '5 years',
-    fitScore: 84, resumeScore: 82, cgpa: 8.9, stage: 'interview', shortlisted: false,
-    skills: [{ name: 'Python', level: 'L4' }, { name: 'Django', level: 'L4' }, { name: 'PostgreSQL', level: 'L3' }],
-    appliedDate: '2024-03-07' },
-  { id: 5, name: 'Lisa Anderson', email: 'lisa.a@email.com', phone: '+1 312-555-0505',
-    position: 'Data Analyst', location: 'Chicago, IL', experience: '3 years',
-    fitScore: 71, resumeScore: 70, cgpa: 7.2, stage: 'applied', shortlisted: false,
-    skills: [{ name: 'Python', level: 'L3' }, { name: 'SQL', level: 'L3' }, { name: 'Tableau', level: 'L2' }],
-    appliedDate: '2024-03-06' },
-  { id: 6, name: 'James Martinez', email: 'james.m@email.com', phone: '+1 737-555-0606',
-    position: 'DevOps Engineer', location: 'Remote', experience: '7 years',
-    fitScore: 90, resumeScore: 91, cgpa: 9.4, stage: 'offer', shortlisted: true,
-    skills: [{ name: 'AWS', level: 'L5' }, { name: 'Docker', level: 'L5' }, { name: 'Kubernetes', level: 'L4' }],
-    appliedDate: '2024-03-05' },
 ]
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -199,7 +157,7 @@ function ResumeModal({ candidate, onClose }: { candidate: Candidate; onClose: ()
               {/* Summary */}
               <div>
                 <h3 className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-1.5"><User className="w-4 h-4" />Summary</h3>
-                <p className="text-sm text-gray-600 leading-relaxed">{MOCK_RESUME.summary}</p>
+                <p className="text-sm text-gray-600 leading-relaxed">Resume data loaded from application. For full resume details, use the PDF preview or view the original resume link.</p>
               </div>
 
               {/* Skills */}
@@ -211,60 +169,32 @@ function ResumeModal({ candidate, onClose }: { candidate: Candidate; onClose: ()
                       {s.name} · {s.level}
                     </span>
                   ))}
+                  {candidate.skills.length === 0 && <p className="text-xs text-gray-400">No skills data available</p>}
                 </div>
               </div>
 
               {/* Experience */}
               <div>
                 <h3 className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-1.5"><Briefcase className="w-4 h-4" />Experience</h3>
-                <div className="space-y-3">
-                  {MOCK_RESUME.experience.map((exp, i) => (
-                    <div key={i} className="border-l-2 border-blue-200 pl-4">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <p className="font-medium text-gray-900 text-sm">{exp.role}</p>
-                          <p className="text-xs text-blue-600">{exp.company}</p>
-                        </div>
-                        <span className="text-xs text-gray-400 flex-shrink-0">{exp.period}</span>
-                      </div>
-                      <p className="text-xs text-gray-600 mt-1">{exp.desc}</p>
-                    </div>
-                  ))}
+                <div className="border-l-2 border-blue-200 pl-4">
+                  <p className="text-sm text-gray-600">{candidate.experience}</p>
+                  <p className="text-xs text-gray-400 mt-1">Applied for: {candidate.position}</p>
                 </div>
               </div>
 
               {/* Education */}
               <div>
                 <h3 className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-1.5"><FileText className="w-4 h-4" />Education</h3>
-                {MOCK_RESUME.education.map((edu, i) => (
-                  <div key={i} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                    <div>
-                      <p className="text-sm font-medium text-gray-900">{edu.degree}</p>
-                      <p className="text-xs text-gray-500">{edu.institution} · {edu.year}</p>
-                    </div>
-                    <span className="text-sm font-bold text-green-700 bg-green-100 px-2 py-0.5 rounded">CGPA {edu.cgpa}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Certifications */}
-              <div>
-                <h3 className="text-sm font-semibold text-gray-700 mb-2">Certifications</h3>
-                <div className="flex flex-wrap gap-2">
-                  {MOCK_RESUME.certifications.map(c => (
-                    <span key={c} className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-medium">
-                      <CheckCircle className="w-3 h-3" />{c}
-                    </span>
-                  ))}
+                <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                  <p className="text-sm text-gray-600">Education details available in full resume</p>
                 </div>
               </div>
 
               {/* Scores */}
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 {[
                   { label: 'Fit Score', value: `${candidate.fitScore}%`, color: 'text-green-700 bg-green-50' },
                   { label: 'Resume Score', value: `${candidate.resumeScore}%`, color: 'text-blue-700 bg-blue-50' },
-                  { label: 'CGPA', value: candidate.cgpa.toFixed(1), color: 'text-purple-700 bg-purple-50' },
                 ].map(s => (
                   <div key={s.label} className={`text-center p-3 rounded-xl ${s.color}`}>
                     <p className="text-xl font-bold">{s.value}</p>
@@ -634,7 +564,7 @@ function CandidateCard({
             <div className="flex flex-wrap gap-3 text-xs text-gray-500 mb-3">
               <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{candidate.location}</span>
               <span className="flex items-center gap-1"><Briefcase className="w-3 h-3" />{candidate.experience}</span>
-              <span className="flex items-center gap-1"><Award className="w-3 h-3" />CGPA {candidate.cgpa.toFixed(1)}</span>
+              {candidate.cgpa > 0 && <span className="flex items-center gap-1"><Award className="w-3 h-3" />CGPA {candidate.cgpa.toFixed(1)}</span>}
             </div>
 
             {/* Skills */}
@@ -733,7 +663,8 @@ function CandidateCard({
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function CandidatesList() {
-  const [candidates, setCandidates] = useState<Candidate[]>(INITIAL_CANDIDATES)
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [loading, setLoading] = useState(true)
   const [loadingFromApi, setLoadingFromApi] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -749,56 +680,42 @@ export default function CandidatesList() {
   const [scheduleTarget, setScheduleTarget] = useState<Candidate | null>(null)
   const [moveStageTarget, setMoveStageTarget] = useState<Candidate | null>(null)
 
-  // Fetch real candidates from API, merge with mock if empty
+  // Fetch real candidates from API
   useEffect(() => {
-    const fetchCandidates = async () => {
-      setLoadingFromApi(true)
-      try {
-        const res = await fetch('/api/candidates')
-        const data = await res.json()
-        if (data.success && data.data.length > 0) {
-          // Map API data to Candidate shape
-          const apiCandidates: Candidate[] = data.data.map((c: Record<string, unknown>, i: number) => {
-            let skills: Skill[] = []
-            try {
-              const raw = typeof c.skills === 'string' ? JSON.parse(c.skills as string) : (c.skills || [])
-              skills = Array.isArray(raw)
-                ? raw.map((s: unknown) => typeof s === 'string'
-                    ? { name: s, level: 'L3' as SkillLevel }
-                : { name: String((s as Record<string, unknown>).name ?? s), level: (((s as Record<string, unknown>).level as SkillLevel) || 'L3') })
-                : []
-            } catch { skills = [] }
-
-            return {
-              id: (c.id as number) || i + 1,
-              name: (c.name as string) || 'Unknown',
-              email: (c.email as string) || '',
-              phone: (c.phone as string) || '',
-              position: (c.evaluated_for_job as string) || (c.experience as string) || 'Candidate',
-              location: 'Remote',
-              experience: (c.experience as string) || '—',
-              fitScore: parseFloat(String(c.fit_score || 0)),
-              resumeScore: parseFloat(String(c.fit_score || 0)),
-              cgpa: 8.0,
-              skills,
-              appliedDate: (c.created_at as string)?.split('T')[0] || new Date().toISOString().split('T')[0],
-              stage: ((c.decision as string) === 'Shortlist' ? 'shortlisted'
-                : (c.decision as string) === 'Reject' ? 'rejected'
-                : 'applied') as PipelineStage,
-              shortlisted: (c.decision as string) === 'Shortlist',
-              resumeUrl: (c.resume_drive_view_link as string) || undefined,
-            }
-          })
-          setCandidates(apiCandidates)
+    setLoading(true)
+    setLoadingFromApi(true)
+    api.get('/applications').then(res => {
+      const apps = res.data.data || []
+      const mapped: Candidate[] = apps.map((a: any, i: number) => {
+        let skills: Skill[] = []
+        try { skills = Array.isArray(a.skills) ? a.skills : JSON.parse(a.skills || '[]') } catch {}
+        const decision = String(a.decision || '')
+        const stage: PipelineStage = decision === 'Shortlist' ? 'shortlisted'
+          : decision === 'Reject' ? 'rejected'
+          : a.status === 'interview' ? 'interview'
+          : a.status === 'offer' ? 'offer'
+          : a.status === 'hired' ? 'hired'
+          : 'review'
+        return {
+          id: Number(a.id || i + 1),
+          name: a.candidate_name || 'Unknown',
+          email: a.candidate_email || '',
+          phone: a.candidate_phone || '',
+          position: a.job_title || 'N/A',
+          location: 'Remote',
+          experience: 'N/A',
+          fitScore: Number(a.fit_score || 0),
+          resumeScore: Number(a.fit_score || 0),
+          cgpa: 0,
+          skills,
+          appliedDate: a.created_at || new Date().toISOString(),
+          stage,
+          shortlisted: decision === 'Shortlist' || stage === 'shortlisted',
+          resumeUrl: a.resume_drive_view_link || undefined,
         }
-        // else keep INITIAL_CANDIDATES as fallback
-      } catch {
-        // keep mock data on error
-      } finally {
-        setLoadingFromApi(false)
-      }
-    }
-    fetchCandidates()
+      })
+      setCandidates(mapped)
+    }).catch(() => {}).finally(() => { setLoading(false); setLoadingFromApi(false) })
   }, [])
 
   const toggleCgpa = (val: string) =>
@@ -1044,7 +961,23 @@ export default function CandidatesList() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* List */}
         <div className="lg:col-span-2 space-y-3">
-          {filtered.length === 0 ? (
+          {loading ? (
+            [...Array(3)].map((_, i) => (
+              <div key={i} className="bg-white rounded-2xl border border-gray-100 p-5 animate-pulse">
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 bg-gray-200 rounded-full flex-shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 bg-gray-200 rounded w-40" />
+                    <div className="h-3 bg-gray-200 rounded w-28" />
+                    <div className="flex gap-2 mt-2">
+                      <div className="h-5 bg-gray-200 rounded-full w-16" />
+                      <div className="h-5 bg-gray-200 rounded-full w-20" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))
+          ) : filtered.length === 0 ? (
             <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center text-gray-400">
               <Search className="w-10 h-10 mx-auto mb-3 opacity-30" />
               <p className="text-sm">No candidates match your filters</p>
@@ -1098,7 +1031,7 @@ export default function CandidatesList() {
                   <p className="text-xs text-gray-500 mt-0.5">Resume</p>
                 </div>
                 <div className="p-3 bg-purple-50 rounded-xl">
-                  <p className="text-xl font-bold text-purple-700">{selected.cgpa.toFixed(1)}</p>
+                  <p className="text-xl font-bold text-purple-700">{selected.cgpa > 0 ? selected.cgpa.toFixed(1) : 'N/A'}</p>
                   <p className="text-xs text-gray-500 mt-0.5">CGPA</p>
                 </div>
               </div>

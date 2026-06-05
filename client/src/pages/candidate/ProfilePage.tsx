@@ -89,7 +89,160 @@ export default function ProfilePage() {
   const set = (key: keyof ProfileData, value: unknown) =>
     setDraft(prev => ({ ...prev, [key]: value }))
 
+  // ── Field-level validators ────────────────────────────────────────────────
+  const currentYear = new Date().getFullYear()
+
+  const fieldError = (key: keyof ProfileData): string => {
+    const v = String(draft[key] ?? '')
+    if (!v) return ''
+    switch (key) {
+      case 'phone':
+        return /^\+?[\d\s\-().]{7,15}$/.test(v) ? '' : 'Invalid phone number'
+      case 'linkedin_url':
+        return /^(https?:\/\/)?(www\.)?linkedin\.com\/.+/.test(v) ? '' : 'Must be a linkedin.com URL'
+      case 'github_url':
+        return /^(https?:\/\/)?(www\.)?github\.com\/.+/.test(v) ? '' : 'Must be a github.com URL'
+      case 'marks_10_percentage': {
+        const n = parseFloat(v.replace('%', ''))
+        return isNaN(n) || n < 0 || n > 100 ? 'Must be 0–100' : ''
+      }
+      case 'marks_10_year': {
+        const n = parseInt(v)
+        return isNaN(n) || n < 1990 || n > currentYear ? `Must be 1990–${currentYear}` : ''
+      }
+      case 'marks_12_percentage': {
+        const n = parseFloat(v.replace('%', ''))
+        return isNaN(n) || n < 0 || n > 100 ? 'Must be 0–100' : ''
+      }
+      case 'marks_12_year': {
+        const n = parseInt(v)
+        return isNaN(n) || n < 1990 || n > currentYear ? `Must be 1990–${currentYear}` : ''
+      }
+      case 'college_cgpa': {
+        const n = parseFloat(v)
+        return isNaN(n) || n < 0 || n > 10 ? 'Must be 0.0–10.0' : ''
+      }
+      case 'college_completion_year': {
+        const n = parseInt(v)
+        return isNaN(n) || n < 2000 || n > currentYear + 6 ? `Must be 2000–${currentYear + 6}` : ''
+      }
+      case 'college_arrears': {
+        const n = parseInt(v)
+        return isNaN(n) || n < 0 || n > 50 ? 'Must be 0–50' : ''
+      }
+      default: return ''
+    }
+  }
+
+  const FieldErr = ({ k }: { k: keyof ProfileData }) => {
+    const err = fieldError(k)
+    return err ? <p className="text-xs text-red-500 mt-0.5">{err}</p> : null
+  }
+
   const handleSave = async () => {
+    // ── Validation ────────────────────────────────────────────────────────────
+    const errors: string[] = []
+    const currentYear = new Date().getFullYear()
+
+    // Name
+    if (!draft.name.trim()) errors.push('Full name is required')
+    else if (draft.name.trim().length < 2) errors.push('Name must be at least 2 characters')
+    else if (!/^[a-zA-Z\s'-]+$/.test(draft.name.trim())) errors.push('Name can only contain letters, spaces, hyphens and apostrophes')
+
+    // Phone
+    if (draft.phone && !/^\+?[\d\s\-().]{7,15}$/.test(draft.phone.trim()))
+      errors.push('Phone number is invalid (e.g. +91 9876543210)')
+
+    // Email (read-only but validate format)
+    if (draft.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email))
+      errors.push('Email address is invalid')
+
+    // LinkedIn URL
+    if (draft.linkedin_url && !/^(https?:\/\/)?(www\.)?linkedin\.com\/.+/.test(draft.linkedin_url))
+      errors.push('LinkedIn URL must be a valid linkedin.com link')
+
+    // GitHub URL
+    if (draft.github_url && !/^(https?:\/\/)?(www\.)?github\.com\/.+/.test(draft.github_url))
+      errors.push('GitHub URL must be a valid github.com link')
+
+    // 10th percentage
+    if (draft.marks_10_percentage) {
+      const val = parseFloat(draft.marks_10_percentage.replace('%', ''))
+      if (isNaN(val) || val < 0 || val > 100)
+        errors.push('10th percentage must be between 0 and 100')
+    }
+
+    // 10th year
+    if (draft.marks_10_year) {
+      const yr = parseInt(draft.marks_10_year)
+      if (isNaN(yr) || yr < 1990 || yr > currentYear)
+        errors.push(`10th completion year must be between 1990 and ${currentYear}`)
+    }
+
+    // 12th percentage
+    if (draft.marks_12_percentage) {
+      const val = parseFloat(draft.marks_12_percentage.replace('%', ''))
+      if (isNaN(val) || val < 0 || val > 100)
+        errors.push('12th percentage must be between 0 and 100')
+    }
+
+    // 12th year
+    if (draft.marks_12_year) {
+      const yr = parseInt(draft.marks_12_year)
+      if (isNaN(yr) || yr < 1990 || yr > currentYear)
+        errors.push(`12th completion year must be between 1990 and ${currentYear}`)
+    }
+
+    // 10th year must be before 12th year
+    if (draft.marks_10_year && draft.marks_12_year) {
+      if (parseInt(draft.marks_10_year) >= parseInt(draft.marks_12_year))
+        errors.push('10th completion year must be before 12th completion year')
+    }
+
+    // CGPA
+    if (draft.college_cgpa) {
+      const cgpa = parseFloat(draft.college_cgpa)
+      if (isNaN(cgpa) || cgpa < 0 || cgpa > 10)
+        errors.push('CGPA must be between 0.0 and 10.0')
+    }
+
+    // College completion year
+    if (draft.college_completion_year) {
+      const yr = parseInt(draft.college_completion_year)
+      if (isNaN(yr) || yr < 2000 || yr > currentYear + 6)
+        errors.push(`College completion year must be between 2000 and ${currentYear + 6}`)
+    }
+
+    // 12th year must be before college completion year
+    if (draft.marks_12_year && draft.college_completion_year) {
+      if (parseInt(draft.marks_12_year) >= parseInt(draft.college_completion_year))
+        errors.push('12th completion year must be before college completion year')
+    }
+
+    // Arrears
+    if (draft.college_arrears) {
+      const arr = parseInt(draft.college_arrears)
+      if (isNaN(arr) || arr < 0 || arr > 50)
+        errors.push('Arrears must be a number between 0 and 50')
+    }
+
+    // Skills — must have a name
+    const invalidSkills = draft.skills_profile.filter(s => !s.name.trim())
+    if (invalidSkills.length > 0)
+      errors.push('All skills must have a name')
+
+    // Duplicate skills
+    const skillNames = draft.skills_profile.map(s => s.name.trim().toLowerCase())
+    const uniqueSkills = new Set(skillNames)
+    if (uniqueSkills.size !== skillNames.length)
+      errors.push('Duplicate skills found — each skill must be unique')
+
+    if (errors.length > 0) {
+      errors.forEach(e => toast.error(e, { duration: 4000 }))
+      return
+    }
+
+    // ── Save ──────────────────────────────────────────────────────────────────
     setSaving(true)
     try {
       const res = await api.put('/profile', { ...draft })
@@ -217,7 +370,7 @@ export default function ProfilePage() {
               <Phone className="w-4 h-4" />Phone
             </label>
             {isEditing
-              ? <input className="input" value={draft.phone} onChange={e => set('phone', e.target.value)} placeholder="+1 (555) 000-0000" />
+              ? <><input className={`input ${fieldError('phone') ? 'border-red-400' : ''}`} value={draft.phone} onChange={e => set('phone', e.target.value)} placeholder="+91 9876543210" /><FieldErr k="phone" /></>
               : <p className="text-gray-900">{p.phone || '—'}</p>
             }
           </div>
@@ -237,7 +390,7 @@ export default function ProfilePage() {
               <Linkedin className="w-4 h-4" />LinkedIn
             </label>
             {isEditing
-              ? <input className="input" value={draft.linkedin_url} onChange={e => set('linkedin_url', e.target.value)} placeholder="linkedin.com/in/yourname" />
+              ? <><input className={`input ${fieldError('linkedin_url') ? 'border-red-400' : ''}`} value={draft.linkedin_url} onChange={e => set('linkedin_url', e.target.value)} placeholder="linkedin.com/in/yourname" /><FieldErr k="linkedin_url" /></>
               : p.linkedin_url ? <a href={`https://${p.linkedin_url.replace(/^https?:\/\//, '')}`} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline text-sm">{p.linkedin_url}</a> : <p className="text-gray-400">—</p>
             }
           </div>
@@ -247,7 +400,7 @@ export default function ProfilePage() {
               <Github className="w-4 h-4" />GitHub
             </label>
             {isEditing
-              ? <input className="input" value={draft.github_url} onChange={e => set('github_url', e.target.value)} placeholder="github.com/yourname" />
+              ? <><input className={`input ${fieldError('github_url') ? 'border-red-400' : ''}`} value={draft.github_url} onChange={e => set('github_url', e.target.value)} placeholder="github.com/yourname" /><FieldErr k="github_url" /></>
               : p.github_url ? <a href={`https://${p.github_url.replace(/^https?:\/\//, '')}`} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline text-sm">{p.github_url}</a> : <p className="text-gray-400">—</p>
             }
           </div>
@@ -279,9 +432,11 @@ export default function ProfilePage() {
             {isEditing ? (
               <div className="grid grid-cols-3 gap-3">
                 <div><label className="text-xs text-gray-500 mb-1 block">Percentage / Grade</label>
-                  <input className="input text-sm" value={draft.marks_10_percentage} onChange={e => set('marks_10_percentage', e.target.value)} placeholder="e.g. 92%" /></div>
+                  <input className={`input text-sm ${fieldError('marks_10_percentage') ? 'border-red-400' : ''}`} value={draft.marks_10_percentage} onChange={e => set('marks_10_percentage', e.target.value)} placeholder="e.g. 92%" />
+                  <FieldErr k="marks_10_percentage" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Year</label>
-                  <input className="input text-sm" value={draft.marks_10_year} onChange={e => set('marks_10_year', e.target.value)} placeholder="e.g. 2018" /></div>
+                  <input className={`input text-sm ${fieldError('marks_10_year') ? 'border-red-400' : ''}`} value={draft.marks_10_year} onChange={e => set('marks_10_year', e.target.value)} placeholder="e.g. 2018" />
+                  <FieldErr k="marks_10_year" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Scholarship</label>
                   <input className="input text-sm" value={draft.marks_10_scholarship} onChange={e => set('marks_10_scholarship', e.target.value)} placeholder="If any" /></div>
               </div>
@@ -300,9 +455,11 @@ export default function ProfilePage() {
             {isEditing ? (
               <div className="grid grid-cols-3 gap-3">
                 <div><label className="text-xs text-gray-500 mb-1 block">Percentage / Grade</label>
-                  <input className="input text-sm" value={draft.marks_12_percentage} onChange={e => set('marks_12_percentage', e.target.value)} placeholder="e.g. 88%" /></div>
+                  <input className={`input text-sm ${fieldError('marks_12_percentage') ? 'border-red-400' : ''}`} value={draft.marks_12_percentage} onChange={e => set('marks_12_percentage', e.target.value)} placeholder="e.g. 88%" />
+                  <FieldErr k="marks_12_percentage" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Year</label>
-                  <input className="input text-sm" value={draft.marks_12_year} onChange={e => set('marks_12_year', e.target.value)} placeholder="e.g. 2020" /></div>
+                  <input className={`input text-sm ${fieldError('marks_12_year') ? 'border-red-400' : ''}`} value={draft.marks_12_year} onChange={e => set('marks_12_year', e.target.value)} placeholder="e.g. 2020" />
+                  <FieldErr k="marks_12_year" /></div>
                 <div><label className="text-xs text-gray-500 mb-1 block">Scholarship</label>
                   <input className="input text-sm" value={draft.marks_12_scholarship} onChange={e => set('marks_12_scholarship', e.target.value)} placeholder="If any" /></div>
               </div>
@@ -327,11 +484,14 @@ export default function ProfilePage() {
                       {['1st Year','2nd Year','3rd Year','4th Year','Graduated'].map(y => <option key={y}>{y}</option>)}
                     </select></div>
                   <div><label className="text-xs text-gray-500 mb-1 block">CGPA</label>
-                    <input className="input text-sm" value={draft.college_cgpa} onChange={e => set('college_cgpa', e.target.value)} placeholder="e.g. 8.5" /></div>
+                    <input className={`input text-sm ${fieldError('college_cgpa') ? 'border-red-400' : ''}`} value={draft.college_cgpa} onChange={e => set('college_cgpa', e.target.value)} placeholder="e.g. 8.5" />
+                    <FieldErr k="college_cgpa" /></div>
                   <div><label className="text-xs text-gray-500 mb-1 block">Completion Year</label>
-                    <input className="input text-sm" value={draft.college_completion_year} onChange={e => set('college_completion_year', e.target.value)} placeholder="e.g. 2026" /></div>
+                    <input className={`input text-sm ${fieldError('college_completion_year') ? 'border-red-400' : ''}`} value={draft.college_completion_year} onChange={e => set('college_completion_year', e.target.value)} placeholder="e.g. 2026" />
+                    <FieldErr k="college_completion_year" /></div>
                   <div><label className="text-xs text-gray-500 mb-1 block">Arrears</label>
-                    <input className="input text-sm" type="number" min="0" value={draft.college_arrears} onChange={e => set('college_arrears', e.target.value)} /></div>
+                    <input className={`input text-sm ${fieldError('college_arrears') ? 'border-red-400' : ''}`} type="number" min="0" value={draft.college_arrears} onChange={e => set('college_arrears', e.target.value)} />
+                    <FieldErr k="college_arrears" /></div>
                 </div>
               </div>
             ) : (

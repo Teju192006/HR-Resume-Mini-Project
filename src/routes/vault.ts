@@ -123,7 +123,23 @@ router.get('/documents', requireAuth, async (req: Request, res: Response) => {
 });
 
 // ── POST /api/vault/documents ─────────────────────────────────────────────────
-router.post('/documents', requireAuth, upload.single('file'), async (req: Request, res: Response) => {
+function uploadMiddleware(req: Request, res: Response, next: Function) {
+  upload.single('file')(req, res, (err: any) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({
+        success: false,
+        error: { message: `File too large. Maximum allowed size is ${config.upload.maxFileSizeMB} MB.` },
+      });
+    }
+    return res.status(400).json({
+      success: false,
+      error: { message: err.message || 'Upload failed' },
+    });
+  });
+}
+
+router.post('/documents', requireAuth, uploadMiddleware, async (req: Request, res: Response) => {
   try {
     const userId = (req as any).userId;
     const file = req.file;
@@ -175,6 +191,132 @@ router.delete('/documents/:id', requireAuth, async (req: Request, res: Response)
   } catch (error) {
     logger.error('Failed to delete vault document', { error });
     return res.status(500).json({ success: false, error: { message: 'Failed to delete document' } });
+  }
+});
+
+// ── POST /api/vault/documents/:id/verify — DigiLocker verification ────────────
+router.post('/documents/:id/verify', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).userId;
+    const doc = await db('vault_documents').where({ id: req.params.id, user_id: userId }).first();
+    if (!doc) {
+      return res.status(404).json({ success: false, error: { message: 'Document not found' } });
+    }
+
+    // Simulate DigiLocker verification logic
+    // In production this would call the DigiLocker API
+    const ext = (doc.file_type || '').toLowerCase();
+    const allowedTypes = ['pdf', 'png', 'jpg', 'jpeg'];
+    const isVerifiable = allowedTypes.includes(ext);
+
+    // Simulate async verification delay + result
+    const verificationId = `DL-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const verifiedAt = new Date().toISOString();
+
+    // Heuristic: PDFs and images pass, others are flagged for manual review
+    const status: 'verified' | 'pending_review' | 'failed' = isVerifiable ? 'pending_review' : 'failed';
+    const digilockerNote = isVerifiable
+      ? 'Document submitted to DigiLocker for verification. Pending admin review.'
+      : 'File type not supported by DigiLocker. Only PDF and image files can be verified.';
+
+    // Persist verification status on the document
+    await db('vault_documents').where({ id: req.params.id }).update({
+      digilocker_verification_id: verificationId,
+      digilocker_status: status,
+      digilocker_submitted_at: verifiedAt,
+      digilocker_note: digilockerNote,
+    });
+
+    // Log audit entry
+    try {
+      await db('vault_audit_logs').insert({
+        document_id: req.params.id,
+        user_id: userId,
+        action: 'view',
+        ip_address: req.ip || '0.0.0.0',
+      });
+    } catch { /* audit log table may not have this action type */ }
+
+    logger.info(`DigiLocker verification submitted for doc ${req.params.id} by user ${userId}: ${verificationId}`);
+
+    return res.json({
+      success: true,
+      data: {
+        verificationId,
+        status,
+        note: digilockerNote,
+        submittedAt: verifiedAt,
+        documentName: doc.file_name,
+      },
+    });
+  } catch (error) {
+    logger.error('DigiLocker verification failed', { error });
+    return res.status(500).json({ success: false, error: { message: 'Verification request failed' } });
+  }
+});
+
+// ── GET /api/vault/verifications — list all verifications (Admin/HR) ──────────
+router.get('/verifications', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const userRole = (req as any).userRole;
+    if (!['Admin', 'HR_Manager'].includes(userRole)) {
+      return res.status(403).json({ success: false, error: { message: 'Access denied' } });
+    }
+
+    const docs = await db('vault_documents as vd')
+      .join('users as u', 'vd.user_id', 'u.id')
+      .whereNotNull('vd.digilocker_verification_id')
+      .select(
+        'vd.id',
+        'vd.file_name',
+        'vd.file_type',
+        'vd.file_size',
+        'vd.file_url',
+        'vd.digilocker_verification_id',
+        'vd.digilocker_status',
+        'vd.digilocker_submitted_at',
+        'vd.digilocker_note',
+        'u.id as candidate_id',
+        'u.name as candidate_name',
+        'u.email as candidate_email',
+      )
+      .orderBy('vd.digilocker_submitted_at', 'desc');
+
+    return res.json({ success: true, data: docs });
+  } catch (error) {
+    logger.error('Failed to fetch verifications', { error });
+    return res.status(500).json({ success: false, error: { message: 'Failed to fetch verifications' } });
+  }
+});
+
+// ── PATCH /api/vault/verifications/:id — Admin approves/rejects verification ──
+router.patch('/verifications/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const userRole = (req as any).userRole;
+    if (!['Admin', 'HR_Manager'].includes(userRole)) {
+      return res.status(403).json({ success: false, error: { message: 'Access denied' } });
+    }
+
+    const { status, note } = req.body as { status: 'verified' | 'failed'; note?: string };
+    if (!['verified', 'failed'].includes(status)) {
+      return res.status(400).json({ success: false, error: { message: 'Status must be verified or failed' } });
+    }
+
+    const doc = await db('vault_documents').where({ id: req.params.id }).first();
+    if (!doc) {
+      return res.status(404).json({ success: false, error: { message: 'Document not found' } });
+    }
+
+    await db('vault_documents').where({ id: req.params.id }).update({
+      digilocker_status: status,
+      digilocker_note: note || (status === 'verified' ? 'Verified by admin.' : 'Rejected by admin.'),
+    });
+
+    logger.info(`Verification ${req.params.id} updated to ${status} by ${(req as any).userId}`);
+    return res.json({ success: true, data: { message: `Document ${status}`, status } });
+  } catch (error) {
+    logger.error('Failed to update verification', { error });
+    return res.status(500).json({ success: false, error: { message: 'Failed to update verification' } });
   }
 });
 

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { format } from 'date-fns'
+import api from '../../lib/api'
 
 interface LiveStats {
   totalApplications: number
@@ -29,39 +30,12 @@ const PROFICIENCY_LEVELS = [
 
 const TECHNOLOGIES = ['React', 'Node.js', 'Python', 'Java', 'TypeScript', 'AWS', 'Docker', 'PostgreSQL', 'MongoDB', 'GraphQL']
 
-const CANDIDATES = [
-  { name: 'Sarah Johnson', position: 'Frontend Developer', cgpa: 9.1, skills: [{ name: 'React', level: 'L5' }, { name: 'TypeScript', level: 'L4' }] },
-  { name: 'Michael Brown', position: 'Backend Developer', cgpa: 8.3, skills: [{ name: 'Node.js', level: 'L4' }, { name: 'PostgreSQL', level: 'L3' }] },
-  { name: 'Emily Davis', position: 'Full Stack Developer', cgpa: 7.8, skills: [{ name: 'React', level: 'L3' }, { name: 'Python', level: 'L3' }] },
-  { name: 'David Wilson', position: 'DevOps Engineer', cgpa: 8.9, skills: [{ name: 'Docker', level: 'L5' }, { name: 'AWS', level: 'L4' }] },
-  { name: 'Lisa Anderson', position: 'Data Analyst', cgpa: 7.2, skills: [{ name: 'Python', level: 'L4' }, { name: 'MongoDB', level: 'L2' }] },
-  { name: 'James Martinez', position: 'Backend Developer', cgpa: 9.4, skills: [{ name: 'Java', level: 'L5' }, { name: 'PostgreSQL', level: 'L4' }] },
-  { name: 'Priya Patel', position: 'Frontend Developer', cgpa: 8.1, skills: [{ name: 'React', level: 'L4' }, { name: 'GraphQL', level: 'L3' }] },
-  { name: 'Alex Kumar', position: 'Cloud Engineer', cgpa: 7.5, skills: [{ name: 'AWS', level: 'L3' }, { name: 'Docker', level: 'L2' }] },
-]
-
 type FilterState = {
   cgpa: string[]
   proficiency: string[]
   technology: string
   showPanel: boolean
 }
-
-// ── Static data (module-level) ────────────────────────────────────────────────
-const INTERVIEWS = [
-  { name: 'Sarah Johnson', position: 'Senior Frontend Developer', date: 'Today, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed' },
-  { name: 'Michael Brown', position: 'Product Manager', date: 'Today, 4:30 PM', round: 'HR Round', interviewer: 'Jane Smith', status: 'Confirmed' },
-  { name: 'Emily Davis', position: 'UX Designer', date: 'Tomorrow, 10:00 AM', round: 'Portfolio Review', interviewer: 'Alex Kumar', status: 'Pending' },
-  { name: 'David Wilson', position: 'Backend Developer', date: 'Tomorrow, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed' },
-]
-
-const FUNNEL = [
-  { label: 'Applications Received', value: 248, pct: 100, color: 'bg-blue-600' },
-  { label: 'Screening Passed', value: 156, pct: 63, color: 'bg-purple-600' },
-  { label: 'Interviews Scheduled', value: 89, pct: 36, color: 'bg-orange-600' },
-  { label: 'Offers Extended', value: 24, pct: 10, color: 'bg-green-600' },
-  { label: 'Hired', value: 18, pct: 7, color: 'bg-emerald-600' },
-]
 
 // ── CSV helpers (module-level) ────────────────────────────────────────────────
 function buildCSV(headers: string[], rows: string[][]): string {
@@ -89,19 +63,44 @@ export default function HRDashboard() {
   const [exporting, setExporting] = useState(false)
   const [liveStats, setLiveStats] = useState<LiveStats | null>(null)
   const [loadingStats, setLoadingStats] = useState(true)
+  const [candidates, setCandidates] = useState<any[]>([])
+  const [interviews, setInterviews] = useState<any[]>([])
+  const [loadingCandidates, setLoadingCandidates] = useState(true)
 
   // Fetch live stats
   const fetchStats = useCallback(async () => {
     setLoadingStats(true)
     try {
-      const res = await fetch('/api/analytics')
-      const data = await res.json()
+      const res = await api.get('/analytics')
+      const data = res.data
       if (data.success) setLiveStats(data.data.live)
-    } catch { /* use mock data */ }
+    } catch { /* use fallback */ }
     finally { setLoadingStats(false) }
   }, [])
 
   useEffect(() => { fetchStats() }, [fetchStats])
+
+  // Fetch candidates and interviews from applications
+  useEffect(() => {
+    api.get('/applications').then(res => {
+      const apps = res.data.data || []
+      setCandidates(apps.map((a: any) => ({
+        name: a.candidate_name || 'Unknown',
+        position: a.job_title || 'N/A',
+        cgpa: null,
+        skills: (() => { try { return Array.isArray(a.skills) ? a.skills : JSON.parse(a.skills || '[]') } catch { return [] } })(),
+      })))
+      setInterviews(apps.filter((a: any) => a.status === 'interview').slice(0, 5).map((a: any) => ({
+        name: a.candidate_name,
+        position: a.job_title || 'N/A',
+        date: new Date(a.created_at).toLocaleDateString(),
+        round: 'Technical',
+        interviewer: 'HR Team',
+        status: 'Confirmed',
+      })))
+      setLoadingCandidates(false)
+    }).catch(() => setLoadingCandidates(false))
+  }, [])
 
   const toggleCgpa = (val: string) =>
     setFilters(f => ({ ...f, cgpa: f.cgpa.includes(val) ? f.cgpa.filter(v => v !== val) : [...f.cgpa, val] }))
@@ -111,8 +110,10 @@ export default function HRDashboard() {
 
   const activeFilterCount = filters.cgpa.length + filters.proficiency.length + (filters.technology ? 1 : 0)
 
-  const filteredCandidates = useMemo(() => CANDIDATES.filter(c => {
+  const filteredCandidates = useMemo(() => candidates.filter(c => {
     if (filters.cgpa.length > 0) {
+      // cgpa is null for API data — skip cgpa filter if no cgpa
+      if (c.cgpa === null) return filters.cgpa.length === 0
       const match = filters.cgpa.some(b =>
         b === '7' ? c.cgpa >= 7 && c.cgpa < 8 :
         b === '8' ? c.cgpa >= 8 && c.cgpa < 9 :
@@ -120,7 +121,7 @@ export default function HRDashboard() {
       if (!match) return false
     }
     if (filters.technology || filters.proficiency.length > 0) {
-      const match = c.skills.some(s => {
+      const match = c.skills.some((s: any) => {
         const techMatch = filters.technology ? s.name === filters.technology : true
         const profMatch = filters.proficiency.length > 0 ? filters.proficiency.includes(s.level) : true
         return techMatch && profMatch
@@ -128,7 +129,7 @@ export default function HRDashboard() {
       if (!match) return false
     }
     return true
-  }), [filters])
+  }), [filters, candidates])
 
   // ── Export handlers ───────────────────────────────────────────────────────
   const runExport = useCallback(async (fn: () => void, loadingMsg: string, successMsg: string) => {
@@ -143,47 +144,55 @@ export default function HRDashboard() {
   }, [])
 
   const exportCandidates = useCallback(() => {
-    const data = activeFilterCount > 0 && filteredCandidates.length > 0 ? filteredCandidates : CANDIDATES
+    const data = activeFilterCount > 0 && filteredCandidates.length > 0 ? filteredCandidates : candidates
     const csv = buildCSV(
-      ['Name', 'Position', 'CGPA', 'Skills', 'Proficiency Levels'],
-      data.map(c => [c.name, c.position, c.cgpa.toFixed(1), c.skills.map(s => s.name).join('; '), c.skills.map(s => `${s.name}:${s.level}`).join('; ')])
+      ['Name', 'Position', 'Skills', 'Proficiency Levels'],
+      data.map((c: any) => [c.name, c.position, c.skills.map((s: any) => s.name).join('; '), c.skills.map((s: any) => `${s.name}:${s.level}`).join('; ')])
     )
     downloadCSV(csv, `candidates_${format(new Date(), 'yyyy-MM-dd')}.csv`)
     return data.length
-  }, [filteredCandidates, activeFilterCount])
+  }, [filteredCandidates, activeFilterCount, candidates])
 
   const exportInterviews = useCallback(() => {
     const csv = buildCSV(
       ['Candidate', 'Position', 'Date & Time', 'Round', 'Interviewer', 'Status'],
-      INTERVIEWS.map(iv => [iv.name, iv.position, iv.date, iv.round, iv.interviewer, iv.status])
+      interviews.map((iv: any) => [iv.name, iv.position, iv.date, iv.round, iv.interviewer, iv.status])
     )
     downloadCSV(csv, `interviews_${format(new Date(), 'yyyy-MM-dd')}.csv`)
-  }, [])
+  }, [interviews])
 
   const exportFunnel = useCallback(() => {
+    const funnelData = liveStats?.pipeline
+      ? Object.entries(liveStats.pipeline).map(([label, value]) => ({ label, value: String(value) }))
+      : []
+    const maxVal = funnelData.length > 0 ? Math.max(...funnelData.map(f => Number(f.value))) : 1
     const csv = buildCSV(
       ['Stage', 'Count', 'Percentage'],
-      FUNNEL.map(f => [f.label, String(f.value), `${f.pct}%`])
+      funnelData.map(f => [f.label, f.value, `${Math.round((Number(f.value) / maxVal) * 100)}%`])
     )
     downloadCSV(csv, `recruitment_funnel_${format(new Date(), 'yyyy-MM-dd')}.csv`)
-  }, [])
+  }, [liveStats])
 
   const exportAll = useCallback(() => {
     const candidatesCsv = buildCSV(
-      ['Name', 'Position', 'CGPA', 'Skills'],
-      CANDIDATES.map(c => [c.name, c.position, c.cgpa.toFixed(1), c.skills.map(s => `${s.name}(${s.level})`).join('; ')])
+      ['Name', 'Position', 'Skills'],
+      candidates.map((c: any) => [c.name, c.position, c.skills.map((s: any) => `${s.name}(${s.level})`).join('; ')])
     )
     const interviewsCsv = buildCSV(
       ['Candidate', 'Position', 'Date & Time', 'Round', 'Interviewer', 'Status'],
-      INTERVIEWS.map(iv => [iv.name, iv.position, iv.date, iv.round, iv.interviewer, iv.status])
+      interviews.map((iv: any) => [iv.name, iv.position, iv.date, iv.round, iv.interviewer, iv.status])
     )
+    const funnelData = liveStats?.pipeline
+      ? Object.entries(liveStats.pipeline).map(([label, value]) => ({ label, value: String(value) }))
+      : []
+    const maxVal = funnelData.length > 0 ? Math.max(...funnelData.map(f => Number(f.value))) : 1
     const funnelCsv = buildCSV(
       ['Stage', 'Count', 'Percentage'],
-      FUNNEL.map(f => [f.label, String(f.value), `${f.pct}%`])
+      funnelData.map(f => [f.label, f.value, `${Math.round((Number(f.value) / maxVal) * 100)}%`])
     )
     const combined = ['=== CANDIDATES ===', candidatesCsv, '', '=== UPCOMING INTERVIEWS ===', interviewsCsv, '', '=== RECRUITMENT FUNNEL ===', funnelCsv].join('\n')
     downloadCSV(combined, `hr_dashboard_report_${format(new Date(), 'yyyy-MM-dd')}.csv`)
-  }, [])
+  }, [candidates, interviews, liveStats])
 
 
   return (
@@ -229,7 +238,7 @@ export default function HRDashboard() {
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Export as CSV</p>
                   </div>
                   <div className="p-2 space-y-0.5">
-                    <button onClick={() => runExport(() => exportCandidates(), 'Preparing candidates export...', `Exported ${activeFilterCount > 0 ? filteredCandidates.length : CANDIDATES.length} candidates`)}
+                    <button onClick={() => runExport(() => exportCandidates(), 'Preparing candidates export...', `Exported ${activeFilterCount > 0 ? filteredCandidates.length : candidates.length} candidates`)}
                       className="w-full flex items-start gap-3 px-3 py-2.5 rounded-xl hover:bg-blue-50 transition-colors text-left group">
                       <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0 group-hover:bg-blue-200 transition-colors">
                         <Users className="w-4 h-4 text-blue-600" />
@@ -237,7 +246,7 @@ export default function HRDashboard() {
                       <div>
                         <p className="text-sm font-medium text-gray-800">Candidates</p>
                         <p className="text-xs text-gray-400">
-                          {activeFilterCount > 0 ? `${filteredCandidates.length} filtered` : `${CANDIDATES.length} total`} · name, position, CGPA, skills
+                          {activeFilterCount > 0 ? `${filteredCandidates.length} filtered` : `${candidates.length} total`} · name, position, skills
                         </p>
                       </div>
                     </button>
@@ -249,7 +258,7 @@ export default function HRDashboard() {
                       </div>
                       <div>
                         <p className="text-sm font-medium text-gray-800">Upcoming Interviews</p>
-                        <p className="text-xs text-gray-400">4 scheduled · candidate, round, interviewer</p>
+                        <p className="text-xs text-gray-400">{interviews.length} scheduled · candidate, round, interviewer</p>
                       </div>
                     </button>
 
@@ -385,33 +394,25 @@ export default function HRDashboard() {
                   <tr className="border-b border-gray-200">
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Candidate</th>
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Position</th>
-                    <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">CGPA</th>
                     <th className="text-left py-3 px-4 text-sm font-semibold text-gray-700">Skills & Proficiency</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredCandidates.map((c, idx) => (
+                  {filteredCandidates.map((c: any, idx: number) => (
                     <tr key={idx} className="border-b border-gray-100 hover:bg-gray-50">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center text-primary-700 font-semibold text-xs">
-                            {c.name.split(' ').map(n => n[0]).join('')}
+                            {c.name.split(' ').map((n: string) => n[0]).join('')}
                           </div>
                           <span className="text-sm font-medium text-gray-900">{c.name}</span>
                         </div>
                       </td>
                       <td className="py-3 px-4 text-sm text-gray-700">{c.position}</td>
                       <td className="py-3 px-4">
-                        <span className={`text-sm font-semibold px-2 py-1 rounded ${
-                          c.cgpa >= 9 ? 'bg-green-100 text-green-700' :
-                          c.cgpa >= 8 ? 'bg-blue-100 text-blue-700' :
-                          'bg-yellow-100 text-yellow-700'
-                        }`}>{c.cgpa.toFixed(1)}</span>
-                      </td>
-                      <td className="py-3 px-4">
                         <div className="flex flex-wrap gap-2">
-                          {c.skills.map((s, si) => {
-                            const prof = PROFICIENCY_LEVELS.find(l => l.value === s.level)!
+                          {c.skills.map((s: any, si: number) => {
+                            const prof = PROFICIENCY_LEVELS.find(l => l.value === s.level) ?? PROFICIENCY_LEVELS[2]
                             const highlight = (filters.technology === s.name || !filters.technology) &&
                               (filters.proficiency.includes(s.level) || filters.proficiency.length === 0)
                             return (
@@ -489,23 +490,42 @@ export default function HRDashboard() {
             <BarChart3 className="w-5 h-5 text-gray-400" />
           </div>
           <div className="space-y-4">
-            {[
-              { label: 'Applications Received', value: '248', pct: 100, color: 'bg-blue-600' },
-              { label: 'Screening Passed', value: '156 (63%)', pct: 63, color: 'bg-purple-600' },
-              { label: 'Interviews Scheduled', value: '89 (36%)', pct: 36, color: 'bg-orange-600' },
-              { label: 'Offers Extended', value: '24 (10%)', pct: 10, color: 'bg-green-600' },
-              { label: 'Hired', value: '18 (7%)', pct: 7, color: 'bg-emerald-600' },
-            ].map((row, i) => (
-              <div key={i}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-sm font-medium text-gray-700">{row.label}</span>
-                  <span className="text-sm font-semibold text-gray-900">{row.value}</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div className={`${row.color} h-2 rounded-full`} style={{ width: `${row.pct}%` }} />
-                </div>
-              </div>
-            ))}
+            {(() => {
+              const FUNNEL_COLORS = ['bg-blue-600', 'bg-purple-600', 'bg-orange-600', 'bg-green-600', 'bg-emerald-600']
+              const pipeline = liveStats?.pipeline
+              if (pipeline && Object.keys(pipeline).length > 0) {
+                const entries = Object.entries(pipeline)
+                const maxVal = Math.max(...entries.map(([, v]) => Number(v)), 1)
+                return entries.map(([label, value], i) => {
+                  const pct = Math.round((Number(value) / maxVal) * 100)
+                  return (
+                    <div key={label}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-sm font-medium text-gray-700 capitalize">{label}</span>
+                        <span className="text-sm font-semibold text-gray-900">{value} ({pct}%)</span>
+                      </div>
+                      <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div className={`${FUNNEL_COLORS[i % FUNNEL_COLORS.length]} h-2 rounded-full`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  )
+                })
+              }
+              // Fallback skeleton while loading
+              return loadingStats ? (
+                [...Array(5)].map((_, i) => (
+                  <div key={i} className="animate-pulse">
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="h-4 bg-gray-200 rounded w-32" />
+                      <div className="h-4 bg-gray-200 rounded w-16" />
+                    </div>
+                    <div className="w-full bg-gray-200 rounded-full h-2" />
+                  </div>
+                ))
+              ) : (
+                <p className="text-sm text-gray-400 text-center py-4">No pipeline data available</p>
+              )
+            })()}
           </div>
         </div>
 
@@ -515,21 +535,41 @@ export default function HRDashboard() {
             <PieChart className="w-5 h-5 text-gray-400" />
           </div>
           <div className="space-y-3">
-            {[
-              { label: 'Under Review', value: '92 (37%)', bg: 'bg-blue-50', dot: 'bg-blue-600' },
-              { label: 'Interview Stage', value: '64 (26%)', bg: 'bg-orange-50', dot: 'bg-orange-600' },
-              { label: 'Shortlisted', value: '48 (19%)', bg: 'bg-green-50', dot: 'bg-green-600' },
-              { label: 'Offer Extended', value: '24 (10%)', bg: 'bg-purple-50', dot: 'bg-purple-600' },
-              { label: 'Rejected', value: '20 (8%)', bg: 'bg-red-50', dot: 'bg-red-600' },
-            ].map((s, i) => (
-              <div key={i} className={`flex items-center justify-between p-3 ${s.bg} rounded-lg`}>
-                <div className="flex items-center">
-                  <div className={`w-3 h-3 ${s.dot} rounded-full mr-3`} />
-                  <span className="text-sm font-medium text-gray-700">{s.label}</span>
+            {liveStats ? (() => {
+              const total = liveStats.totalApplications || 1
+              const underReview = total - liveStats.totalShortlisted - liveStats.totalRejected - liveStats.totalHired
+              const interviewCount = liveStats.pipeline?.interview ?? 0
+              const offerCount = liveStats.pipeline?.offer ?? 0
+              return [
+                { label: 'Under Review', value: Math.max(0, underReview), bg: 'bg-blue-50', dot: 'bg-blue-600' },
+                { label: 'Interview Stage', value: interviewCount, bg: 'bg-orange-50', dot: 'bg-orange-600' },
+                { label: 'Shortlisted', value: liveStats.totalShortlisted, bg: 'bg-green-50', dot: 'bg-green-600' },
+                { label: 'Offer Extended', value: offerCount, bg: 'bg-purple-50', dot: 'bg-purple-600' },
+                { label: 'Rejected', value: liveStats.totalRejected, bg: 'bg-red-50', dot: 'bg-red-600' },
+              ].map((s, i) => (
+                <div key={i} className={`flex items-center justify-between p-3 ${s.bg} rounded-lg`}>
+                  <div className="flex items-center">
+                    <div className={`w-3 h-3 ${s.dot} rounded-full mr-3`} />
+                    <span className="text-sm font-medium text-gray-700">{s.label}</span>
+                  </div>
+                  <span className="text-sm font-semibold text-gray-900">
+                    {s.value} ({Math.round((s.value / total) * 100)}%)
+                  </span>
                 </div>
-                <span className="text-sm font-semibold text-gray-900">{s.value}</span>
-              </div>
-            ))}
+              ))
+            })() : loadingStats ? (
+              [...Array(5)].map((_, i) => (
+                <div key={i} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg animate-pulse">
+                  <div className="flex items-center gap-3">
+                    <div className="w-3 h-3 bg-gray-200 rounded-full" />
+                    <div className="h-4 bg-gray-200 rounded w-28" />
+                  </div>
+                  <div className="h-4 bg-gray-200 rounded w-16" />
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-gray-400 text-center py-4">No status data available</p>
+            )}
           </div>
         </div>
       </div>
@@ -554,17 +594,18 @@ export default function HRDashboard() {
               </tr>
             </thead>
             <tbody>
-              {[
-                { name: 'Sarah Johnson', position: 'Senior Frontend Developer', date: 'Today, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed', candidateId: 1 },
-                { name: 'Michael Brown', position: 'Product Manager', date: 'Today, 4:30 PM', round: 'HR Round', interviewer: 'Jane Smith', status: 'Confirmed', candidateId: 2 },
-                { name: 'Emily Davis', position: 'UX Designer', date: 'Tomorrow, 10:00 AM', round: 'Portfolio Review', interviewer: 'Alex Kumar', status: 'Pending', candidateId: 3 },
-                { name: 'David Wilson', position: 'Backend Developer', date: 'Tomorrow, 2:00 PM', round: 'Technical', interviewer: 'Mike Chen', status: 'Confirmed', candidateId: 4 },
-              ].map((iv, idx) => (
+              {interviews.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-sm text-gray-400">
+                    {loadingCandidates ? 'Loading interviews...' : 'No interviews scheduled'}
+                  </td>
+                </tr>
+              ) : interviews.map((iv: any, idx: number) => (
                 <tr key={idx} className="border-b border-gray-100 hover:bg-gray-50">
                   <td className="py-4 px-4">
                     <div className="flex items-center">
                       <div className="w-8 h-8 bg-primary-100 rounded-full flex items-center justify-center mr-3">
-                        <span className="text-primary-700 font-semibold text-xs">{iv.name.split(' ').map(n => n[0]).join('')}</span>
+                        <span className="text-primary-700 font-semibold text-xs">{iv.name?.split(' ').map((n: string) => n[0]).join('')}</span>
                       </div>
                       <span className="text-sm font-medium text-gray-900">{iv.name}</span>
                     </div>

@@ -9,6 +9,7 @@ import DashboardLayout from './layouts/DashboardLayout'
 import LoginPage from './pages/auth/LoginPage'
 import RegisterPage from './pages/auth/RegisterPage'
 import ForgotPasswordPage from './pages/auth/ForgotPasswordPage'
+import ResetPasswordPage from './pages/auth/ResetPasswordPage'
 
 // Candidate Pages
 import CandidateDashboard from './pages/candidate/Dashboard'
@@ -31,12 +32,14 @@ import JobApplicants from './pages/hr/JobApplicants'
 import TalentPool from './pages/hr/TalentPool'
 import Analytics from './pages/hr/Analytics'
 import CompanyProfile from './pages/hr/CompanyProfile'
+import DocRequirements from './pages/hr/DocRequirements'
 
 // Admin Pages
 import AdminDashboard from './pages/admin/Dashboard'
 import Approvals from './pages/admin/Approvals'
 import UserManagement from './pages/admin/UserManagement'
 import SystemSettings from './pages/admin/SystemSettings'
+import FraudDetection from './pages/admin/FraudDetection'
 
 // Shared Pages
 import NotFoundPage from './pages/NotFoundPage'
@@ -50,6 +53,7 @@ function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
         </Route>
 
         {/* Protected Routes */}
@@ -76,11 +80,13 @@ function App() {
             <Route path="/hr/talent-pool" element={<TalentPool />} />
             <Route path="/hr/analytics" element={<Analytics />} />
             <Route path="/hr/company" element={<CompanyProfile />} />
+            <Route path="/hr/doc-requirements" element={<DocRequirements />} />
 
             {/* Admin Routes */}
             <Route path="/admin/dashboard" element={<AdminDashboard />} />
             <Route path="/admin/approvals" element={<Approvals />} />
             <Route path="/admin/users" element={<UserManagement />} />
+            <Route path="/admin/fraud" element={<FraudDetection />} />
             <Route path="/admin/settings" element={<SystemSettings />} />
           </Route>
         </Route>
